@@ -20,8 +20,8 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Arc, Mutex};
 
-/// Sensor and sound output run until this long after the last key. Running sound costs macOS about 5 %
-/// of a core; starting it again delays the next key by some 30 ms. So stop, but not at every pause.
+/// Sensor and sound output run until this long after the last key. Running sound costs macOS 3 to 4 % of
+/// a core; starting it again delays the next key by some 30 ms. So stop, but not at every pause.
 const IDLE_AFTER: u64 = 10_000 * MS;
 /// A sound may wait for the sensor until this long after the key event, if the strike cannot be judged
 /// yet and the next readings are due by then. See "Timing" in SPEC.md.
@@ -536,8 +536,9 @@ impl Engine {
     /// Nobody is typing: let the sensor, the sound hardware and this thread sleep.
     fn rest(&mut self) {
         self.output.stop();
-        if let Some(s) = &mut self.sensor {
-            s.stop();
+        if self.sensor_on() {
+            self.sensor.as_mut().map(Sensor::stop);
+            self.meter.stream_reset();
         }
     }
 
