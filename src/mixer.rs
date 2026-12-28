@@ -149,16 +149,17 @@ impl Mixer {
         m
     }
 
-    /// Call these two only while the audio unit is stopped.
+    /// The caller must keep `render` from running during these two.
     pub fn set_rate(&mut self, rate: f32) {
         self.rate = rate;
         self.split = 1.0 - (-2.0 * std::f32::consts::PI * 1400.0 / rate).exp();
         self.silence();
     }
 
-    pub fn set_pack(&mut self, pack: Option<Arc<Pack>>) {
-        self.pack = pack;
+    /// Returns the previous pack, so that it can be freed elsewhere.
+    pub fn set_pack(&mut self, pack: Option<Arc<Pack>>) -> Option<Arc<Pack>> {
         self.silence();
+        std::mem::replace(&mut self.pack, pack)
     }
 
     fn silence(&mut self) {
