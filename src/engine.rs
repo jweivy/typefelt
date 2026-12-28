@@ -425,13 +425,16 @@ impl Engine {
     }
 
     fn play(&mut self, id: u32, sound: u8, release: bool, strength: f32, x: f32, at: u64) {
+        if !self.output.is_running() && self.clock.now() < self.retry_sound {
+            return;
+        }
         // No two hits are quite alike: 1.2 % in pitch, 0.7 dB in level.
         let (pitch, level) = (1.0 + 0.012 * self.vary(), 1.0 + 0.08 * self.vary());
         // The queue holds clock ticks because that is what the audio thread compares with. Releases never
         // wait, so counting them would flatter the result.
         let at = if self.measuring && !release { self.ticks_of(at) } else { 0 };
         self.hits.send(Hit::Start { id, sound, release, strength, pan: x * 2.0 - 1.0, pitch, level, at });
-        if !self.output.is_running() && self.clock.now() >= self.retry_sound {
+        if !self.output.is_running() {
             let r = self.output.start();
             self.report_sound(r);
         }
@@ -486,10 +489,11 @@ impl Engine {
 
     fn settle(&mut self, now: u64) {
         let (hits, shared, undecided, down) = (&mut self.hits, &self.shared, &mut self.undecided, &mut self.down);
+        let playing = self.output.is_running();
         self.meter.settle(now, |s| {
             if let Some(u) = undecided.iter_mut().find(|u| u.id == s.id) {
                 (u.strength, u.good) = (s.strength, s.good);
-            } else {
+            } else if playing {
                 hits.send(Hit::Adjust { id: s.id, strength: s.strength });
             }
             if let Some(held) = down.iter_mut().flatten().find(|h| h.id == s.id) {

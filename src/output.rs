@@ -60,7 +60,9 @@ struct Shared {
 }
 
 pub struct Output {
-    shared: Box<Shared>,
+    /// Never freed. macOS does not promise that no callback is on its way in after stopping, and there
+    /// is only one of these per process.
+    shared: &'static Shared,
     device: u32,
     proc_id: *mut c_void,
     running: bool,
@@ -76,8 +78,8 @@ extern "C" fn callback(
     when: *const AudioTimeStamp,
     ctx: *mut c_void,
 ) -> i32 {
-    // SAFETY: `ctx` is the boxed Shared, alive until the callback has been destroyed. The cells are only
-    // touched while holding `lock`. Core Audio provides a valid, zeroed buffer list and timestamp.
+    // SAFETY: `ctx` is the Shared, which lives as long as the process. The cells are only touched while
+    // holding `lock`. Core Audio provides a valid, zeroed buffer list and timestamp.
     unsafe {
         let s = &*ctx.cast::<Shared>();
         if s.lock.swap(true, Acquire) {
@@ -154,7 +156,7 @@ impl Output {
         // Never keep the Mac awake for this.
         set(SYSTEM, global(b"slep"), 1);
         let o = Output {
-            shared: Box::new(Shared {
+            shared: Box::leak(Box::new(Shared {
                 lock: AtomicBool::new(false),
                 mixer: UnsafeCell::new(Mixer::new(hits, 48_000.0)),
                 left: UnsafeCell::new([0.0; MOST_FRAMES]),
@@ -162,7 +164,7 @@ impl Output {
                 stereo: UnsafeCell::new([0, 1]),
                 timings: UnsafeCell::new(None),
                 volume,
-            }),
+            })),
             device: 0,
             proc_id: std::ptr::null_mut(),
             running: false,
@@ -180,7 +182,7 @@ impl Output {
         while self.shared.lock.swap(true, Acquire) {
             std::thread::yield_now();
         }
-        let r = f(&self.shared);
+        let r = f(self.shared);
         self.shared.lock.store(false, Release);
         r
     }
@@ -200,6 +202,17 @@ impl Output {
         if self.running {
             return Ok(());
         }
+        let r = self.try_start();
+        self.running = r.is_ok();
+        if r.is_err() {
+            // Otherwise everything typed until there is an output would burst out at once.
+            // SAFETY: the lock is held inside `with`.
+            self.with(|s| unsafe { (*s.mixer.get()).discard_queued() });
+        }
+        r
+    }
+
+    fn try_start(&mut self) -> Result<(), String> {
         if self.device == 0 {
             self.attach()?;
         }
@@ -209,7 +222,6 @@ impl Output {
             self.detach();
             return Err(format!("the sound output did not start (error {e})"));
         }
-        self.running = true;
         Ok(())
     }
 
@@ -244,9 +256,9 @@ impl Output {
                 *s.stereo.get() = stereo;
             }
         });
-        let ctx = (&raw const *self.shared).cast_mut().cast();
+        let ctx = std::ptr::from_ref(self.shared).cast_mut().cast();
         let mut id = std::ptr::null_mut();
-        // SAFETY: `ctx` outlives the registration, which `detach` ends.
+        // SAFETY: `ctx` is never freed.
         let e = unsafe { AudioDeviceCreateIOProcID(device, callback, ctx, &mut id) };
         if e != 0 {
             return Err(format!("the sound output refused (error {e})"));
@@ -264,8 +276,6 @@ impl Output {
                 AudioObjectRemovePropertyListener(self.device, &SAMPLE_RATE, self.listener.0, self.listener.1);
                 AudioDeviceDestroyIOProcID(self.device, self.proc_id);
             }
-            // The callback cannot be inside once the lock has been ours.
-            self.with(|_| ());
             self.device = 0;
         }
     }
@@ -308,6 +318,36 @@ mod tests {
         // SAFETY: the buffers describe `store`.
         unsafe { write(&mut buffers, 2, &[0.1, 0.2], &[0.5, 0.6], stereo) };
         store
+    }
+
+    /// Silent. Uses the current output device: `cargo test --release real_output -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_output_plays_on_after_a_device_change() {
+        extern "C" fn nothing(_: u32, _: u32, _: *const AudioAddress, _: *mut c_void) -> i32 {
+            0
+        }
+        let (mut tx, rx) = crate::mixer::channel();
+        let mut o = Output::new(rx, Arc::new(AtomicU32::new(0f32.to_bits())), nothing, std::ptr::null_mut());
+        o.set_pack(Arc::new(Pack::from_vec(crate::pack::tests::sample(1)).unwrap()));
+        let mut plays = |o: &mut Output, id: u32| {
+            o.measure(true);
+            tx.send(crate::mixer::Hit::Start { id, sound: 0, release: false, strength: 0.5, pan: 0.0, pitch: 1.0, level: 1.0, at: ticks() });
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            let t = o.measure(false).unwrap();
+            println!("{} callbacks, key to device {:?} us", t.calls, t.to_device);
+            (t.calls, t.to_device.len())
+        };
+        o.start().unwrap();
+        let before = plays(&mut o, 1);
+        o.follow_default().unwrap();
+        assert!(o.is_running());
+        let after = plays(&mut o, 2);
+        o.stop();
+        o.follow_default().unwrap();
+        assert!(!o.is_running(), "a change must not start a stopped output");
+        assert!(before.0 > 20 && after.0 > 20 && before.1 == 1 && after.1 == 1);
+        assert_eq!(plays(&mut o, 3), (0, 0));
     }
 
     #[test]

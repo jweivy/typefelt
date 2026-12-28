@@ -436,6 +436,19 @@ mod tests {
     }
 
     #[test]
+    fn discarded_hits_are_never_heard() {
+        let (mut tx, mut m) = mixer(burst(1));
+        for id in 0..QUEUE as u32 {
+            assert!(tx.send(start(id, 0, 1.0)));
+        }
+        assert!(!tx.send(start(99, 0, 1.0)), "full");
+        m.discard_queued();
+        assert_eq!(peak(&run(&mut m, 480).0), 0.0);
+        assert!(tx.send(start(100, 0, 1.0)));
+        assert!(peak(&run(&mut m, 480).0) > 0.1);
+    }
+
+    #[test]
     fn adjust_for_an_unknown_or_released_key_is_ignored() {
         let (mut tx, mut m) = mixer(sample(1));
         tx.send(Hit::Start { id: 3, sound: 0, release: true, strength: 0.5, pan: 0.0, pitch: 1.0, level: 1.0, at: 0 });
