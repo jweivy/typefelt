@@ -4,15 +4,15 @@
 //! until something happens. System callbacks only drop what they got into an inbox; everything else
 //! happens in `Engine::turn` after the run loop returns, so nothing here is re-entered.
 //!
-//! Three run loop modes decide what may wake it. NORMAL: keys and orders from the menu. SETTLING:
-//! those and the sensor, for the few hundredths of a second in which a strike is still being
-//! measured. SENSOR: only the sensor, used to collect what it has queued without waiting.
+//! Two run loop modes decide what may wake it. NORMAL: keys and orders from the menu. SETTLING: those
+//! and the sensor, for the few hundredths of a second in which a strike is still being measured.
 
 use crate::keys;
 use crate::mixer::{self, Hit, Sender};
 use crate::output::{Output, Timings};
 use crate::pack::Pack;
 use crate::sensor::{RATE_HZ, Sensor};
+use crate::simulate::Impact;
 use crate::strike::{MS, StrikeMeter};
 use crate::sys::*;
 use crate::tap::{self, Event, Tap};
@@ -23,6 +23,9 @@ use std::sync::{Arc, Mutex};
 /// Sensor and sound output run until this long after the last key. Running sound costs macOS about 5 %
 /// of a core; starting it again delays the next key by some 30 ms. So stop, but not at every pause.
 const IDLE_AFTER: u64 = 10_000 * MS;
+/// A sound may wait for the sensor until this long after the key event, if the strike cannot be judged
+/// yet and the next readings are due by then. See "Timing" in SPEC.md.
+const PATIENCE: u64 = 8 * MS;
 /// How often to empty the sensor's queue while nobody is typing. It overflows after 420 ms.
 const COLLECT_EVERY: u64 = 250 * MS;
 /// After sound output failed, wait this long before a key tries again.
@@ -34,8 +37,10 @@ pub enum Order {
     Pack(Arc<Pack>),
     /// Play the pack softly, normally and hard.
     Preview,
-    /// For `simulate`: a made-up key, start measuring, and hand over the measurements.
+    /// For `simulate`: a made-up key, the shake it will cause, start measuring, and hand over the
+    /// measurements.
     Key(Event),
+    Shake(Impact),
     Measure,
     Measured(std::sync::mpsc::Sender<Option<Timings>>),
     Quit,
@@ -176,6 +181,23 @@ impl Handle {
     }
 }
 
+/// A key that is down. Nothing else about keys is kept.
+#[derive(Clone, Copy)]
+struct Held {
+    id: u32,
+    strength: f32,
+}
+
+/// A key whose sound waits for the sensor.
+struct Undecided {
+    id: u32,
+    code: u8,
+    sound: u8,
+    t: u64,
+    strength: f32,
+    good: bool,
+}
+
 struct Engine {
     shared: Arc<Shared>,
     bell: &'static Bell,
@@ -187,9 +209,10 @@ struct Engine {
     tap: Option<Tap>,
     inbox: Box<TapInbox>,
     pack: Option<Arc<Pack>>,
-    /// Strength of each key that is down right now, to pair it with its release. Nothing else about
-    /// keys is kept.
-    held: [Option<f32>; 128],
+    down: [Option<Held>; 128],
+    undecided: Vec<Undecided>,
+    /// Time between two deliveries of the sensor. Usually 10 ms, sometimes 1.25 ms.
+    batch: u64,
     next_id: u32,
     last_key: u64,
     last_reading: u64,
@@ -198,9 +221,9 @@ struct Engine {
     random: u32,
     normal: CFStringRef,
     settling: CFStringRef,
-    sensor_only: CFStringRef,
     /// Measuring made-up keys; the real keyboard stays unheard.
     measuring: bool,
+    impacts: Vec<Impact>,
     quit: bool,
 }
 
@@ -221,7 +244,9 @@ impl Engine {
             tap: None,
             inbox: Box::new(TapInbox { clock, events: Vec::with_capacity(64) }),
             pack: None,
-            held: [None; 128],
+            down: [None; 128],
+            undecided: Vec::with_capacity(16),
+            batch: 10 * MS,
             next_id: 0,
             last_key: 0,
             last_reading: 0,
@@ -230,8 +255,8 @@ impl Engine {
             random: ticks() as u32 | 1,
             normal,
             settling: cfstr(c"KeyThockSettling"),
-            sensor_only: cfstr(c"KeyThockSensor"),
             measuring: false,
+            impacts: vec![],
             quit: false,
         };
         // SAFETY: adds the thread's own source to its own run loop.
@@ -247,7 +272,7 @@ impl Engine {
             let (mode, wait) = self.plan(self.clock.now());
             // SAFETY: callbacks run in here touch only their inboxes, never `self`.
             unsafe { CFRunLoopRunInMode(mode, wait, true) };
-            self.turn();
+            self.turn(mode == self.settling);
         }
         self.listen(false);
     }
@@ -261,6 +286,9 @@ impl Engine {
         } else {
             self.normal
         };
+        if let Some(u) = self.undecided.first() {
+            wake = wake.min(self.next_reading()).min(u.t + PATIENCE);
+        }
         if self.sensor_on() {
             wake = wake.min(self.collected + COLLECT_EVERY);
         }
@@ -270,15 +298,26 @@ impl Engine {
         (mode, if wake == u64::MAX { 1e10 } else { wake.saturating_sub(now) as f64 * 1e-9 })
     }
 
-    fn turn(&mut self) {
-        // Keys first: they are the only thing in a hurry.
-        for i in 0..self.inbox.events.len() {
-            self.event(self.inbox.events[i]);
+    fn turn(&mut self, settling: bool) {
+        if self.sensor_on() && self.clock.now() >= self.collected + COLLECT_EVERY {
+            self.collect();
         }
-        self.inbox.events.clear();
-        let orders = std::mem::take(&mut *self.bell.orders.lock().unwrap());
-        for o in orders {
-            self.obey(o);
+        // Collecting, here and in `press`, can bring in more keys and orders. Go on until there are none.
+        loop {
+            // Keys first: they are the only thing in a hurry.
+            let mut i = 0;
+            while let Some(&e) = self.inbox.events.get(i) {
+                self.event(e);
+                i += 1;
+            }
+            self.inbox.events.clear();
+            let orders = std::mem::take(&mut *self.bell.orders.lock().unwrap());
+            if orders.is_empty() {
+                break;
+            }
+            for o in orders {
+                self.obey(o);
+            }
         }
         if self.bell.device_changed.swap(false, AcqRel) {
             let r = self.output.follow_default();
@@ -288,14 +327,17 @@ impl Engine {
 
         let now = self.clock.now();
         if self.sensor_on() {
-            if now >= self.collected + COLLECT_EVERY {
-                self.collect();
-            }
+            let before = self.meter.newest();
             self.feed();
+            // While settling, every delivery wakes the thread, so this was exactly one.
+            if settling && before != 0 && self.meter.newest() > before {
+                self.batch = (self.meter.newest() - before).clamp(MS, 20 * MS);
+            }
             self.settle(now);
         } else if self.meter.waiting() {
             self.settle(now);
         }
+        self.decide(now);
         if now > self.last_key + IDLE_AFTER {
             self.rest();
         }
@@ -307,7 +349,7 @@ impl Engine {
             Event::Key { code, down: false, t } => self.release(code, t),
             Event::Caps { t } => {
                 self.press(57, t);
-                self.held[57] = None;
+                self.down[57] = None;
             }
             Event::TapStopped => {
                 if let Some(t) = &self.tap {
@@ -319,41 +361,67 @@ impl Engine {
 
     fn press(&mut self, code: u8, t: u64) {
         // A key that is already down is repeating (some keyboards do that themselves).
-        if self.held[code as usize].is_some() {
+        if self.down[code as usize].is_some() {
             return;
         }
         let Some(sound) = self.pack.as_ref().and_then(|p| p.sound_for(code)) else { return };
-        let key = keys::key(code);
         if self.sensor_on() {
             self.collect();
             self.feed();
         }
         self.meter.set_sensitivity(f32::from_bits(self.shared.sensitivity.load(Relaxed)));
         self.next_id = self.next_id.wrapping_add(1);
-        let strength = self.meter.begin(self.next_id, t, key.zone());
-        self.held[code as usize] = Some(strength);
+        let (strength, good) = self.meter.begin(self.next_id, t, keys::key(code).zone());
+        self.down[code as usize] = Some(Held { id: self.next_id, strength });
         self.last_key = t.max(self.last_key);
-        self.play(sound, false, strength, key.x, t);
+        self.undecided.push(Undecided { id: self.next_id, code, sound, t, strength, good });
         self.wake_sensor();
+        self.decide(self.clock.now());
+    }
+
+    /// When the sensor should have delivered again.
+    fn next_reading(&self) -> u64 {
+        self.meter.newest() + self.batch + MS
+    }
+
+    /// Plays the waiting sounds for which waiting longer would not help.
+    fn decide(&mut self, now: u64) {
+        let next = self.next_reading();
+        while let Some(u) = self.undecided.first() {
+            if !u.good && self.sensor_on() && now < next && next <= u.t + PATIENCE {
+                break;
+            }
+            self.strike(0);
+        }
+    }
+
+    fn strike(&mut self, waiting: usize) {
+        let u = self.undecided.remove(waiting);
+        self.play(u.id, u.sound, false, u.strength, keys::key(u.code).x, u.t);
     }
 
     fn release(&mut self, code: u8, t: u64) {
-        let Some(strength) = self.held[code as usize].take() else { return };
+        let Some(held) = self.down[code as usize].take() else { return };
+        // Up again while the press still waits: keep the order.
+        if let Some(i) = self.undecided.iter().position(|u| u.id == held.id) {
+            self.strike(i);
+        }
         if !self.shared.key_up_sounds.load(Relaxed) {
             return;
         }
         if let Some(sound) = self.pack.as_ref().and_then(|p| p.sound_for(code)) {
             // The spring sends the key back up, so releases vary less than presses.
-            self.play(sound, true, 0.35 + 0.3 * strength, keys::key(code).x, t);
+            self.play(self.next_id, sound, true, 0.35 + 0.3 * held.strength, keys::key(code).x, t);
         }
     }
 
-    fn play(&mut self, sound: u8, release: bool, strength: f32, x: f32, at: u64) {
+    fn play(&mut self, id: u32, sound: u8, release: bool, strength: f32, x: f32, at: u64) {
         // No two hits are quite alike: 1.2 % in pitch, 0.7 dB in level.
         let (pitch, level) = (1.0 + 0.012 * self.vary(), 1.0 + 0.08 * self.vary());
-        // The queue holds clock ticks because that is what the audio thread compares with.
-        let at = if self.measuring { self.ticks_of(at) } else { 0 };
-        self.hits.send(Hit::Start { id: self.next_id, sound, release, strength, pan: x * 2.0 - 1.0, pitch, level, at });
+        // The queue holds clock ticks because that is what the audio thread compares with. Releases never
+        // wait, so counting them would flatter the result.
+        let at = if self.measuring && !release { self.ticks_of(at) } else { 0 };
+        self.hits.send(Hit::Start { id, sound, release, strength, pan: x * 2.0 - 1.0, pitch, level, at });
         if !self.output.is_running() && self.clock.now() >= self.retry_sound {
             let r = self.output.start();
             self.report_sound(r);
@@ -390,26 +458,34 @@ impl Engine {
 
     /// Lets the sensor hand over what it has queued, without waiting for more.
     fn collect(&mut self) {
-        // 4 means that a source was handled, so there may be more. SAFETY: only the sensor's callback
-        // is scheduled in this mode, and it touches only its own inbox.
-        while unsafe { CFRunLoopRunInMode(self.sensor_only, 0.0, true) } == 4 {}
+        // 4 means that a source was handled, so there may be more. SAFETY: the callbacks touch only their
+        // inboxes, to which no reference is held here.
+        while unsafe { CFRunLoopRunInMode(self.settling, 0.0, true) } == 4 {}
         self.collected = self.clock.now();
     }
 
     fn feed(&mut self) {
-        let (meter, last) = (&mut self.meter, &mut self.last_reading);
+        let (meter, impacts, last) = (&mut self.meter, &self.impacts, &mut self.last_reading);
         if let Some(s) = &mut self.sensor {
-            s.take(|r| {
+            s.take(|mut r| {
                 *last = r.t;
+                r.g[2] += impacts.iter().map(|i| i.at(r.t)).sum::<f32>();
                 meter.push(r.t, r.counter, r.g);
             });
         }
     }
 
     fn settle(&mut self, now: u64) {
-        let (hits, shared) = (&mut self.hits, &self.shared);
+        let (hits, shared, undecided, down) = (&mut self.hits, &self.shared, &mut self.undecided, &mut self.down);
         self.meter.settle(now, |s| {
-            hits.send(Hit::Adjust { id: s.id, strength: s.strength });
+            if let Some(u) = undecided.iter_mut().find(|u| u.id == s.id) {
+                (u.strength, u.good) = (s.strength, s.good);
+            } else {
+                hits.send(Hit::Adjust { id: s.id, strength: s.strength });
+            }
+            if let Some(held) = down.iter_mut().flatten().find(|h| h.id == s.id) {
+                held.strength = s.strength;
+            }
             if s.last {
                 shared.strength.store(s.strength.to_bits(), Relaxed);
                 shared.strikes.fetch_add(1, Release);
@@ -459,13 +535,14 @@ impl Engine {
     fn listen(&mut self, on: bool) {
         self.rest();
         self.tap = None;
-        self.held = [None; 128];
+        self.down = [None; 128];
+        self.undecided.clear();
         if !on {
             self.sensor = None;
         } else {
             let mut no_sensor = None;
             if self.sensor.is_none() {
-                match Sensor::open(&[self.settling, self.sensor_only]) {
+                match Sensor::open(self.settling) {
                     Ok(s) => self.sensor = Some(s),
                     Err(e) => no_sensor = Some(e),
                 }
@@ -489,6 +566,10 @@ impl Engine {
             }
             Order::Preview => self.preview(),
             Order::Key(e) => self.event(e),
+            Order::Shake(i) => {
+                self.impacts.retain(|old| old.key + 300 * MS > i.key);
+                self.impacts.push(i);
+            }
             Order::Measure => {
                 self.measuring = true;
                 self.output.measure(true);
@@ -508,10 +589,10 @@ impl Engine {
             let x = keys::key(code).x;
             self.last_key = self.clock.now();
             self.next_id = self.next_id.wrapping_add(1);
-            self.play(sound, false, strength, x, self.last_key);
+            self.play(self.next_id, sound, false, strength, x, self.last_key);
             std::thread::sleep(std::time::Duration::from_millis(85));
             if self.shared.key_up_sounds.load(Relaxed) {
-                self.play(sound, true, 0.35 + 0.3 * strength, x, self.last_key);
+                self.play(self.next_id, sound, true, 0.35 + 0.3 * strength, x, self.last_key);
             }
             std::thread::sleep(std::time::Duration::from_millis(75));
         }

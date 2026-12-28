@@ -30,7 +30,7 @@ impl Key {
     /// The area of the chassis this key shakes: a third of the width in one of six rows. A key's
     /// position changes how strongly the sensor feels it, so each area gets its own correction.
     pub fn zone(&self) -> usize {
-        let third = if self.x < 0.36 { 0 } else if self.x < 0.7 { 1 } else { 2 };
+        let third = (self.x >= 0.36) as usize + (self.x >= 0.7) as usize;
         self.row as usize * 3 + third
     }
 }
@@ -90,6 +90,7 @@ pub fn is_real(code: u8) -> bool {
 }
 
 /// Key names used by Mechvibes "V2" packs, with the matching macOS key code.
+#[rustfmt::skip]
 const NAMES: &[(&str, u8)] = &[
     ("KeyA", 0), ("KeyS", 1), ("KeyD", 2), ("KeyF", 3), ("KeyH", 4), ("KeyG", 5), ("KeyZ", 6), ("KeyX", 7),
     ("KeyC", 8), ("KeyV", 9), ("KeyB", 11), ("KeyQ", 12), ("KeyW", 13), ("KeyE", 14), ("KeyR", 15), ("KeyY", 16),
@@ -112,6 +113,7 @@ const NAMES: &[(&str, u8)] = &[
 ];
 
 /// Classic Mechvibes packs number keys by PC scan code (the values libuiohook reports).
+#[rustfmt::skip]
 const SCAN_CODES: &[(u16, u8)] = &[
     (1, 53), (2, 18), (3, 19), (4, 20), (5, 21), (6, 23), (7, 22), (8, 26), (9, 28), (10, 25), (11, 29), (12, 27),
     (13, 24), (14, 51), (15, 48), (16, 12), (17, 13), (18, 14), (19, 15), (20, 17), (21, 16), (22, 32), (23, 34),
@@ -164,7 +166,9 @@ mod tests {
 
     #[test]
     fn mechvibes_names_and_scan_codes_agree() {
-        for (name, scan) in [("KeyA", "30"), ("Space", "57"), ("Enter", "28"), ("ArrowUp", "57416"), ("ShiftRight", "54"), ("Digit5", "6"), ("Digit6", "7"), ("F10", "68")] {
+        for (name, scan) in
+            [("KeyA", "30"), ("Space", "57"), ("Enter", "28"), ("ArrowUp", "57416"), ("ShiftRight", "54"), ("Digit5", "6"), ("Digit6", "7"), ("F10", "68")]
+        {
             assert_eq!(from_mechvibes(name), from_mechvibes(scan), "{name} vs {scan}");
             assert!(from_mechvibes(name).is_some());
         }

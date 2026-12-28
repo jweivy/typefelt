@@ -17,9 +17,15 @@ const FIELD_SOURCE_PID: u32 = 41;
 /// What the engine learns about an event. The key code is used to pick a sound and then forgotten.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    Key { code: u8, down: bool, t: u64 },
+    Key {
+        code: u8,
+        down: bool,
+        t: u64,
+    },
     /// Caps Lock reports a press but no release.
-    Caps { t: u64 },
+    Caps {
+        t: u64,
+    },
     /// macOS switched the tap off; switch it on again.
     TapStopped,
 }

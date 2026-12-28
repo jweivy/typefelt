@@ -42,7 +42,6 @@ pub struct CFRunLoopSourceContext {
 }
 
 /// `CFRunLoopRunInMode` returned because nothing is scheduled in that mode.
-pub const kCFRunLoopRunFinished: i32 = 1;
 
 /// A constant CFString. Made once per call site's use and never released.
 pub fn cfstr(s: &CStr) -> CFStringRef {
@@ -118,13 +117,20 @@ pub struct AudioBufferList {
     pub buffers: [AudioBuffer; 1],
 }
 
-pub type IoProc = extern "C" fn(device: u32, now: *const AudioTimeStamp, input: *const c_void, input_time: *const AudioTimeStamp, out: *mut AudioBufferList, out_time: *const AudioTimeStamp, ctx: *mut c_void) -> i32;
+pub type IoProc = extern "C" fn(
+    device: u32,
+    now: *const AudioTimeStamp,
+    input: *const c_void,
+    input_time: *const AudioTimeStamp,
+    out: *mut AudioBufferList,
+    out_time: *const AudioTimeStamp,
+    ctx: *mut c_void,
+) -> i32;
 pub type AudioListener = extern "C" fn(object: u32, count: u32, addresses: *const AudioAddress, ctx: *mut c_void) -> i32;
 
 #[link(name = "CoreAudio", kind = "framework")]
 unsafe extern "C" {
     pub fn AudioObjectGetPropertyData(o: u32, a: *const AudioAddress, qs: u32, q: *const c_void, size: *mut u32, out: *mut c_void) -> i32;
-    pub fn AudioObjectGetPropertyDataSize(o: u32, a: *const AudioAddress, qs: u32, q: *const c_void, size: *mut u32) -> i32;
     pub fn AudioObjectSetPropertyData(o: u32, a: *const AudioAddress, qs: u32, q: *const c_void, size: u32, data: *const c_void) -> i32;
     pub fn AudioObjectAddPropertyListener(o: u32, a: *const AudioAddress, l: AudioListener, ctx: *mut c_void) -> i32;
     pub fn AudioObjectRemovePropertyListener(o: u32, a: *const AudioAddress, l: AudioListener, ctx: *mut c_void) -> i32;

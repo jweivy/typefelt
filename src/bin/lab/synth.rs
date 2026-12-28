@@ -22,7 +22,16 @@ pub struct Material {
 pub const MATERIALS: [Material; 2] = [
     Material {
         name: "Walnut",
-        modes: &[(172.0, 17.0, 0.55), (268.0, 15.0, 0.9), (415.0, 12.0, 1.0), (640.0, 9.0, 0.8), (930.0, 6.5, 0.55), (1480.0, 4.5, 0.32), (2350.0, 3.0, 0.2), (3900.0, 2.0, 0.12)],
+        modes: &[
+            (172.0, 17.0, 0.55),
+            (268.0, 15.0, 0.9),
+            (415.0, 12.0, 1.0),
+            (640.0, 9.0, 0.8),
+            (930.0, 6.5, 0.55),
+            (1480.0, 4.5, 0.32),
+            (2350.0, 3.0, 0.2),
+            (3900.0, 2.0, 0.12),
+        ],
         contact: [2.6, 1.3, 0.62],
         grit: 0.25,
     },
@@ -140,14 +149,16 @@ mod tests {
             let p = Pack::from_vec(build(m)).unwrap();
             assert_eq!(p.layers, 3);
             for s in 0..p.sounds {
-                let bright: Vec<f32> = (0..3).map(|l| {
-                    let sp = p.press(s, l);
-                    let x: Vec<f32> = p.pcm()[sp.start as usize..(sp.start + sp.len) as usize].iter().map(|&v| v as f32 / 32768.0).collect();
-                    let loud = slicer::loudness(&x, RATE);
-                    assert!((0.07..0.14).contains(&loud), "{} sound {s} layer {l}: {loud}", m.name);
-                    let d: f32 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
-                    d / x.iter().map(|v| v * v).sum::<f32>()
-                }).collect();
+                let bright: Vec<f32> = (0..3)
+                    .map(|l| {
+                        let sp = p.press(s, l);
+                        let x: Vec<f32> = p.pcm()[sp.start as usize..(sp.start + sp.len) as usize].iter().map(|&v| v as f32 / 32768.0).collect();
+                        let loud = slicer::loudness(&x, RATE);
+                        assert!((0.07..0.14).contains(&loud), "{} sound {s} layer {l}: {loud}", m.name);
+                        let d: f32 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+                        d / x.iter().map(|v| v * v).sum::<f32>()
+                    })
+                    .collect();
                 assert!(bright[0] < bright[1] && bright[1] < bright[2], "{} sound {s}: {bright:?}", m.name);
             }
         }

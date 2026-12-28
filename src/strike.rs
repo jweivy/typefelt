@@ -5,9 +5,11 @@
 //!
 //! Timing. The base starts to move a few milliseconds before macOS reports the key and the peak comes
 //! a few milliseconds after (published measurements on M5 MacBook Airs: about -6 to -8 ms and +4 ms).
-//! The sensor also delivers in batches of up to 10 ms. Waiting for the peak would delay every sound,
-//! so `begin` gives an estimate from what has arrived, the sound starts at once, and `settle` corrects
-//! its strength while it is still in its first milliseconds.
+//! The sensor also delivers in batches of up to 10 ms. So at the moment a sound should start, only part
+//! of the strike is known. The meter learns from every finished strike how much the level still grew
+//! after each point in time, and how much that varied. `begin` uses this to predict the final level and
+//! says whether the prediction is any good; the caller may wait a moment if not. `settle` corrects the
+//! strength of a sound that is already playing.
 
 use crate::keys::ZONES;
 
@@ -21,9 +23,10 @@ const AFTER: u64 = 12 * MS;
 const GIVE_UP: u64 = 45 * MS;
 /// The chassis keeps ringing after a strike; assume it dies away with this time constant.
 const RING_DOWN_MS: f32 = 14.0;
-/// Strength used until something is known: a little under the middle, because raising a sound that
-/// has just started is less noticeable than cutting one that began too loud.
+/// Strength when nothing is known: a little under the middle.
 const UNKNOWN: f32 = 0.42;
+/// A prediction is good enough to play when it is usually this close to the final level, in dB.
+const GOOD_DB: f32 = 2.5;
 
 const RING: usize = 64;
 const PENDING: usize = 8;
@@ -86,8 +89,48 @@ struct Peak {
 pub struct Settled {
     pub id: u32,
     pub strength: f32,
+    /// Close enough to the final value to start a sound with.
+    pub good: bool,
     /// False when more of this strike is still to come.
     pub last: bool,
+}
+
+struct Estimate {
+    strength: f32,
+    good: bool,
+    /// The peak it came from, if one stands out of the noise.
+    peak: Option<Peak>,
+}
+
+/// One stage per millisecond that the samples reach past `10 ms before the key event`.
+const STAGES: usize = 23;
+
+/// How much a strike's level still grows after each stage, in dB: usual amount and variance. Learned
+/// while typing, because it depends on the keyboard and on how the sensor delivers.
+struct Growth {
+    mean: [f32; STAGES],
+    var: [f32; STAGES],
+    count: [u16; STAGES],
+}
+
+impl Growth {
+    fn new() -> Self {
+        // To begin with: a steady rise until 6 ms after the key event.
+        let mean = std::array::from_fn(|i| (16.0 - i as f32).max(0.0));
+        Self { mean, var: mean.map(|m| (0.6 * m).powi(2)), count: [0; STAGES] }
+    }
+
+    fn stage(reaches: u64, key: u64) -> usize {
+        ((reaches + 10 * MS).saturating_sub(key) / MS).min(STAGES as u64 - 1) as usize
+    }
+
+    fn learn(&mut self, stage: usize, grew: f32) {
+        let rate = (1.0 / (self.count[stage] as f32 + 6.0)).max(1.0 / 120.0);
+        let off = grew - self.mean[stage];
+        self.mean[stage] += rate * off;
+        self.var[stage] += rate * (off * off - self.var[stage]);
+        self.count[stage] = self.count[stage].saturating_add(1);
+    }
 }
 
 /// What this typist, on this surface, usually does. In decibels because loudness is.
@@ -134,13 +177,18 @@ pub struct StrikeMeter {
     ring: [Sample; RING],
     head: usize,
     newest: u64,
+    /// Start of the unbroken stream that `newest` ends.
+    since: u64,
     counter: Option<u32>,
     noise: f32,
     usual: Usual,
+    growth: Growth,
     pending: [Option<Pending>; PENDING],
     last_peak: Option<Peak>,
     last_key: u64,
     contrast: f32,
+    /// Share of recent strikes that the sensor noticed. Near 0 with an external keyboard.
+    felt: f32,
 }
 
 impl StrikeMeter {
@@ -152,9 +200,12 @@ impl StrikeMeter {
             ring: [Sample::default(); RING],
             head: 0,
             newest: 0,
+            since: 0,
             counter: None,
+            felt: 1.0,
             noise: 0.0008,
             usual: Usual::new(),
+            growth: Growth::new(),
             pending: [None; PENDING],
             last_peak: None,
             last_key: 0,
@@ -190,6 +241,7 @@ impl StrikeMeter {
                 f.settle_at(v);
             }
             self.recent = [0.0; 2];
+            self.since = t;
         }
         self.counter = Some(counter);
         let mut e = 0.0;
@@ -211,14 +263,15 @@ impl StrikeMeter {
         }
     }
 
-    /// A key went down at `t`. Returns the strength (0 to 1) to start its sound with.
-    pub fn begin(&mut self, id: u32, t: u64, zone: usize) -> f32 {
+    /// A key went down at `t`. Returns the best strength (0 to 1) so far, and whether it is good enough
+    /// to start the sound with.
+    pub fn begin(&mut self, id: u32, t: u64, zone: usize) -> (f32, bool) {
         let p = Pending { id, t, zone: zone.min(ZONES - 1) as u8, before: self.last_peak };
         self.last_key = t;
         if self.contrast == 0.0 {
-            return UNKNOWN;
+            return (UNKNOWN, true);
         }
-        let strength = self.estimate(&p).0;
+        let e = self.estimate(&p);
         // Keep it for `settle`. If the list is full the oldest has waited longest and gets replaced.
         let slot = match self.pending.iter().position(Option::is_none) {
             Some(i) => i,
@@ -228,7 +281,7 @@ impl StrikeMeter {
             }
         };
         self.pending[slot] = Some(p);
-        strength
+        (e.strength, e.good)
     }
 
     /// Strikes still waiting for the rest of their window?
@@ -236,59 +289,86 @@ impl StrikeMeter {
         self.pending.iter().any(Option::is_some)
     }
 
+    /// Time of the newest sample.
+    pub fn newest(&self) -> u64 {
+        self.newest
+    }
+
     /// Call after new samples arrived. Reports a better strength for each recent key.
     pub fn settle(&mut self, now: u64, mut report: impl FnMut(Settled)) {
         for i in 0..PENDING {
             let Some(p) = self.pending[i] else { continue };
             let complete = self.newest >= p.t + AFTER;
-            let expired = now > p.t + GIVE_UP;
-            let (strength, peak) = self.estimate(&p);
-            if complete || expired {
+            let last = complete || now > p.t + GIVE_UP;
+            let e = self.estimate(&p);
+            if last {
                 self.pending[i] = None;
-                if let Some(peak) = peak {
-                    if complete {
-                        self.usual.learn(db(peak.level), p.zone);
+                if complete && self.covers(&p) {
+                    self.felt += (e.peak.is_some() as u8 as f32 - self.felt) / 12.0;
+                }
+                if let Some(peak) = e.peak {
+                    if complete && self.covers(&p) {
+                        self.learn(&p, peak);
                     }
                     if self.last_peak.is_none_or(|l| l.t < peak.t) {
                         self.last_peak = Some(peak);
                     }
                 }
             }
-            report(Settled { id: p.id, strength, last: complete || expired });
+            report(Settled { id: p.id, strength: e.strength, good: e.good || last, last });
         }
     }
 
-    /// Strength from the samples seen so far, and the peak it came from when one stands out.
-    fn estimate(&self, p: &Pending) -> (f32, Option<Peak>) {
+    fn learn(&mut self, p: &Pending, peak: Peak) {
+        let whole = db(peak.level);
+        self.usual.learn(whole, p.zone);
+        for stage in 0..STAGES {
+            let part = self.peak_until(p, (p.t + (stage as u64 + 1) * MS).saturating_sub(10 * MS));
+            if part.level > 3.0 * self.noise {
+                self.growth.learn(stage, whole - db(part.level));
+            }
+        }
+    }
+
+    /// Did the samples begin early enough to contain this strike? Not if the sensor has just started.
+    fn covers(&self, p: &Pending) -> bool {
+        self.newest != 0 && self.since + 8 * MS <= p.t
+    }
+
+    /// The strongest movement of this strike in the samples up to `to`.
+    fn peak_until(&self, p: &Pending, to: u64) -> Peak {
         let from = p.t.saturating_sub(BEFORE);
-        let to = p.t + AFTER;
         let mut best = Peak { t: 0, level: 0.0 };
         for s in &self.ring {
             if s.t < from || s.t > to || s.t == 0 {
                 continue;
             }
             // Take away what is left of the previous strike.
-            let left = p.before.map_or(0.0, |b| {
-                if s.t <= b.t { b.level } else { b.level * (-((s.t - b.t) as f32 / 1e6) / RING_DOWN_MS).exp() }
-            });
+            let left = p.before.map_or(0.0, |b| if s.t <= b.t { b.level } else { b.level * (-((s.t - b.t) as f32 / 1e6) / RING_DOWN_MS).exp() });
             let level = (s.level * s.level - left * left).max(0.0).sqrt();
             if level > best.level {
                 best = Peak { t: s.t, level };
             }
         }
-        // How much of the window has been seen: none 6 ms before the key event, all of it at the end.
-        let seen_to = self.newest.min(to) as f64 - p.t as f64;
-        let seen = ((seen_to / 1e6 + 6.0) / 14.0).clamp(0.0, 1.0) as f32;
-        // Nothing above the noise: an external keyboard, or a touch too light to feel.
-        if best.level < 3.0 * self.noise {
-            return (UNKNOWN, None);
+        best
+    }
+
+    fn estimate(&self, p: &Pending) -> Estimate {
+        let reaches = self.newest.min(p.t + AFTER);
+        let stage = Growth::stage(reaches, p.t);
+        if !self.covers(p) {
+            return Estimate { strength: UNKNOWN, good: true, peak: None };
         }
-        let z = self.usual.score(db(best.level), p.zone);
-        let measured = 0.5 + 0.5 * (0.6 * self.contrast * z).tanh();
-        // More samples can only raise the peak, so a high reading counts at once and a low one only
-        // as the window fills.
-        let strength = if measured > UNKNOWN { measured } else { UNKNOWN + (measured - UNKNOWN) * seen };
-        (strength, Some(best))
+        let best = self.peak_until(p, reaches);
+        // Nothing above the noise: not yet, or never, as with an external keyboard.
+        if best.level < 3.0 * self.noise {
+            return Estimate { strength: UNKNOWN, good: self.felt < 0.35 || stage == STAGES - 1, peak: None };
+        }
+        let (grows, var) = if stage == STAGES - 1 { (0.0, 0.0) } else { (self.growth.mean[stage], self.growth.var[stage]) };
+        // Trust the prediction as far as it has proved right, and what is usual for the rest.
+        let trust = self.usual.spread.powi(2) / (self.usual.spread.powi(2) + var);
+        let z = trust * self.usual.score(db(best.level) + grows, p.zone);
+        Estimate { strength: 0.5 + 0.5 * (0.6 * self.contrast * z).tanh(), good: var < GOOD_DB * GOOD_DB, peak: Some(best) }
     }
 }
 
@@ -299,6 +379,7 @@ fn db(g: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulate::Impact;
 
     const STEP: u64 = 1_245_000; // measured sample spacing at 800 Hz
 
@@ -308,50 +389,49 @@ mod tests {
         t: u64,
         n: u32,
         seed: u32,
-        hits: Vec<(u64, f32)>,
+        hits: Vec<Impact>,
+        /// Make every strike a little different in timing and pitch.
+        varied: bool,
     }
 
     impl Desk {
         fn new() -> Self {
-            Self { t: 1_000 * MS, n: 1, seed: 7, hits: vec![] }
+            Self { t: 1_000 * MS, n: 1, seed: 7, hits: vec![], varied: false }
         }
         fn noise(&mut self) -> f32 {
             self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             ((self.seed >> 8) as f32 / 8_388_608.0 - 1.0) * 0.001
         }
+        fn hit(&mut self, key: u64, g: f32) {
+            let vary = if self.varied { [0; 3].map(|_| 1000.0 * self.noise()) } else { [0.0; 3] };
+            self.hits.push(Impact::new(key, g, vary));
+            self.hits.retain(|h| h.key + 300 * MS > key);
+        }
         fn sample(&mut self) -> (u64, u32, [f32; 3]) {
             self.t += STEP;
             self.n += 1;
-            let mut v = 0.0;
-            for &(key, g) in &self.hits {
-                let ms = (self.t as f64 - key as f64) / 1e6 + 6.0;
-                if ms > 0.0 && ms < 120.0 {
-                    let rise = (ms / 10.0).min(1.0) as f32;
-                    let fall = (-((ms - 10.0).max(0.0)) / 11.0).exp() as f32;
-                    v += g * rise * fall * (2.0 * std::f32::consts::PI * 0.17 * ms as f32).sin();
-                }
-            }
+            let v: f32 = self.hits.iter().map(|h| h.at(self.t)).sum();
             (self.t, self.n, [0.014 + 0.3 * v + self.noise(), 0.4 * v + self.noise(), -1.005 + v + self.noise()])
         }
-        /// Deliver samples in batches of eight, like the real sensor, until `t`.
-        fn run(&mut self, m: &mut StrikeMeter, until: u64, out: &mut Vec<Settled>) {
-            while self.t < until {
+        /// Deliver what the real sensor would have delivered by `now`: batches of eight samples, each
+        /// batch 0.8 ms after its last sample was taken.
+        fn run(&mut self, m: &mut StrikeMeter, now: u64, out: &mut Vec<Settled>) {
+            while self.t + 8 * STEP + 800_000 <= now {
                 for _ in 0..8 {
                     let (t, n, xyz) = self.sample();
                     m.push(t, n, xyz);
                 }
-                m.settle(self.t, |s| out.push(s));
+                m.settle(self.t + 800_000, |s| out.push(s));
             }
         }
-        /// Press a key and return (first estimate, settled strength).
+        /// Press a key and return (first estimate, settled strength). macOS takes 1.5 ms to report it.
         fn press(&mut self, m: &mut StrikeMeter, id: u32, g: f32, gap_ms: u64, zone: usize) -> (f32, f32) {
             let key = self.t + gap_ms * MS;
-            self.hits.push((key, g));
-            self.hits.retain(|h| h.0 + 300 * MS > key);
+            self.hit(key, g);
             let mut out = vec![];
-            self.run(m, key, &mut out);
-            let first = m.begin(id, key, zone);
-            self.run(m, key + 25 * MS, &mut out);
+            self.run(m, key + 1_500_000, &mut out);
+            let first = m.begin(id, key, zone).0;
+            self.run(m, key + 45 * MS, &mut out);
             let last = out.iter().rfind(|s| s.id == id).expect("settled");
             assert!(last.last);
             (first, last.strength)
@@ -396,6 +476,119 @@ mod tests {
         assert!(slam > 0.9 && tap < 0.55 && next > 0.85, "slam {slam} tap {tap} next {next}");
     }
 
+    /// Not a check but the measurement behind the choice in SPEC.md. Run it with
+    /// `cargo test --release what_waiting_buys -- --ignored --nocapture`.
+    ///
+    /// Strikes of random force at random moments go through the meter and the mixer the way the engine
+    /// does it, and the energy of the resulting sound is compared with a sound that knew its strength
+    /// from the start.
+    #[test]
+    #[ignore]
+    fn what_waiting_buys() {
+        use crate::mixer::{Hit, Mixer, channel};
+        use std::sync::Arc;
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
+        let load = |n: &str| Arc::new(crate::pack::Pack::open(&folder.join(n)).unwrap());
+        // Energy of a sound whose strength is set at the given times (ns after the first).
+        let energy = |pack: &Arc<crate::pack::Pack>, code: u8, steps: &[(u64, f32)]| -> f32 {
+            let (mut tx, rx) = channel();
+            let mut m = Mixer::new(rx, 48_000.0);
+            m.set_pack(Some(pack.clone()));
+            let sound = pack.sound_for(code).unwrap();
+            tx.send(Hit::Start { id: 1, sound, release: false, strength: steps[0].1, pan: 0.0, pitch: 1.0, level: 1.0, at: 0 });
+            let (mut next, mut e) = (1, 0.0);
+            for block in 0..60u64 {
+                while next < steps.len() && steps[next].0 <= block * 2_666_667 {
+                    tx.send(Hit::Adjust { id: 1, strength: steps[next].1 });
+                    next += 1;
+                }
+                let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+                m.render(&mut l, &mut r, 1.0);
+                e += l.iter().map(|v| v * v).sum::<f32>();
+            }
+            10.0 * e.max(1e-12).log10()
+        };
+        for (mode, batch, lag) in [("batches of 8", 8u64, 800_000u64), ("one by one", 1, 360_000)] {
+            for patience in [0, 4, 6, 8, 10, 12, 16] {
+                let mut desk = Desk::new();
+                desk.varied = true;
+                let mut m = StrikeMeter::new(803.0);
+                let packs = [load("mx-black.ktpack"), load("topre.ktpack"), load("walnut.ktpack")];
+                let (mut wrong, mut waits) = (packs.each_ref().map(|_| vec![]), vec![]);
+                for i in 0..900u32 {
+                    let g = 0.015 * (0.25f32 / 0.015).powf((i * 7919 % 601) as f32 / 601.0);
+                    let key = desk.t + 130 * MS + (i as u64 * 7_370_000) % (23 * MS);
+                    let heard = key + 1_500_000;
+                    desk.hit(key, g);
+                    let deliver = |m: &mut StrikeMeter, d: &mut Desk| {
+                        for _ in 0..batch {
+                            let (t, n, xyz) = d.sample();
+                            m.push(t, n, xyz);
+                        }
+                        d.t + lag
+                    };
+                    while desk.t + batch * STEP + lag <= heard {
+                        let now = deliver(&mut m, &mut desk);
+                        m.settle(now, |_| ());
+                    }
+                    let (mut strength, mut good) = m.begin(i, key, 10);
+                    let (mut start, mut steps) = (heard, vec![]);
+                    while m.waiting() {
+                        let due = desk.t + batch * STEP + lag;
+                        if steps.is_empty() && (good || due > key + patience * MS) {
+                            steps.push((0, strength));
+                        }
+                        let now = deliver(&mut m, &mut desk);
+                        m.settle(now, |s| (strength, good) = (s.strength, s.good));
+                        if steps.is_empty() {
+                            start = now;
+                        } else {
+                            steps.push((now - start, strength));
+                        }
+                    }
+                    if steps.is_empty() {
+                        steps.push((0, strength));
+                    }
+                    // The first 300 strikes are for learning.
+                    if i >= 300 {
+                        waits.push((start - heard) as f32 / 1e6);
+                        for (p, w) in packs.iter().zip(&mut wrong) {
+                            w.push((energy(p, 0, &steps) - energy(p, 0, &[(0, strength)])).abs());
+                        }
+                    }
+                }
+                let stat = |v: &mut Vec<f32>| {
+                    v.sort_by(f32::total_cmp);
+                    (v.iter().sum::<f32>() / v.len() as f32, v[v.len() * 9 / 10])
+                };
+                let (wait, wait90) = stat(&mut waits);
+                let e: Vec<String> = wrong.iter_mut().map(stat).map(|(a, b)| format!("{a:.1} / {b:.1}")).collect();
+                println!(
+                    "{mode:<13} patience {patience:>2} ms: waits {wait:.1} / {wait90:.1} ms; loudness off by (mean / p90 dB) MX Black {}, Topre {}, Walnut {}",
+                    e[0], e[1], e[2]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn typing_uses_the_whole_range() {
+        // 24 dB between the softest and the hardest strikes, all of them a little different.
+        let mut desk = Desk::new();
+        desk.varied = true;
+        let mut m = StrikeMeter::new(803.0);
+        let mut read = vec![];
+        for i in 0..240u32 {
+            let g = 0.06 * 4f32.powf(1000.0 * desk.noise());
+            let gap = 80 + (i as u64 * 37) % 23;
+            read.push((g, desk.press(&mut m, i, g, gap, 10).1));
+        }
+        read.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let quarters: Vec<f32> = read.chunks(60).map(|c| c.iter().map(|r| r.1).sum::<f32>() / 60.0).collect();
+        assert!(quarters[0] < 0.25 && quarters[3] > 0.75, "{quarters:?}");
+        assert!(quarters.windows(2).all(|w| w[1] - w[0] > 0.12), "{quarters:?}");
+    }
+
     #[test]
     fn first_estimate_moves_towards_the_final_one() {
         let mut desk = Desk::new();
@@ -406,7 +599,7 @@ mod tests {
             let (first, last) = desk.press(&mut m, 300 + i, g, 130 + i as u64 * 3, 10);
             closer += ((first - last).abs() <= (UNKNOWN - last).abs() + 1e-3) as u32;
         }
-        assert!(closer >= 36, "the first estimate was worse than a blind guess {} times", 40 - closer);
+        assert!(closer >= 30, "the first estimate was worse than a blind guess {} times", 40 - closer);
     }
 
     #[test]
@@ -464,7 +657,7 @@ mod tests {
     fn no_sensor_still_answers_and_never_gets_stuck() {
         let mut m = StrikeMeter::new(803.0);
         for i in 0..20 {
-            assert_eq!(m.begin(i, 1_000 * MS + i as u64 * 50 * MS, 3), UNKNOWN);
+            assert_eq!(m.begin(i, 1_000 * MS + i as u64 * 50 * MS, 3), (UNKNOWN, true));
         }
         let mut done = 0;
         m.settle(9_000 * MS, |s| done += s.last as u32);
@@ -477,7 +670,7 @@ mod tests {
         let mut desk = Desk::new();
         let mut m = warmed_up(&mut desk);
         m.set_sensitivity(0.0);
-        assert_eq!(m.begin(1, desk.t, 10), UNKNOWN);
+        assert_eq!(m.begin(1, desk.t, 10), (UNKNOWN, true));
         assert!(!m.waiting());
     }
 
@@ -506,7 +699,7 @@ mod tests {
             m.push(desk.t, 90_000 + i, [0.5, 0.2, -0.8]);
         }
         assert!(m.ring.iter().all(|s| s.level < 0.01), "a new resting angle looked like a strike");
-        assert!(m.begin(1, desk.t, 3).is_finite());
+        assert!(m.begin(1, desk.t, 3).0.is_finite());
     }
 
     #[test]

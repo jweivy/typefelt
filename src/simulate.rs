@@ -6,7 +6,36 @@ use crate::engine::{Order, Remote};
 use crate::output::Timings;
 use crate::sys::Clock;
 use crate::tap::Event;
+use std::sync::atomic::Ordering::*;
 use std::time::Duration;
+
+/// What a made-up strike does to the laptop: its base rings, with the timing and pitch published for
+/// real strikes. This is added to what the sensor itself reads.
+#[derive(Clone, Copy)]
+pub struct Impact {
+    pub key: u64,
+    pub g: f32,
+    /// In ms from the key event.
+    starts: f32,
+    peaks: f32,
+    hz: f32,
+}
+
+impl Impact {
+    /// `vary` holds numbers between -1 and 1 that make this strike a little different from others.
+    pub fn new(key: u64, g: f32, vary: [f32; 3]) -> Self {
+        Self { key, g, starts: -6.0 + 2.5 * vary[0], peaks: 4.0 + 3.5 * vary[1], hz: 170.0 + 60.0 * vary[2] }
+    }
+
+    pub fn at(&self, t: u64) -> f32 {
+        let ms = (t as f64 - self.key as f64) as f32 * 1e-6 - self.starts;
+        if !(0.0..120.0).contains(&ms) {
+            return 0.0;
+        }
+        let rises = self.peaks - self.starts;
+        self.g * (ms / rises).min(1.0) * (-(ms - rises).max(0.0) / 11.0).exp() * (0.001 * std::f32::consts::TAU * self.hz * ms).sin()
+    }
+}
 
 const TYPED: [u8; 12] = [17, 4, 14, 49, 12, 32, 34, 8, 40, 49, 51, 36];
 
@@ -17,17 +46,35 @@ pub fn run(engine: &Remote, per_second: f32, seconds: f32) {
     let gap = Duration::from_secs_f32(1.0 / per_second.clamp(0.1, 100.0));
     let count = (seconds * per_second) as usize;
     let (cpu, began) = (cpu_seconds(), clock.now());
+    let (mut random, mut g, mut read) = (1u32, 0.0, vec![]);
+    // Between -1 and 1.
+    let mut any = || {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (random >> 8) as f32 / 8_388_608.0 - 1.0
+    };
     for i in 0..count {
         let code = TYPED[i % TYPED.len()];
         // Real fingers are not a metronome; neither may this line up with the audio callback.
-        let jitter = 0.8 + 0.4 * ((i * 7919) % 101) as f32 / 101.0;
+        let jitter = 1.0 + 0.2 * any();
+        let strikes = engine.shared.strikes.load(Acquire);
         engine.send(Order::Key(Event::Key { code, down: true, t: clock.now() }));
         std::thread::sleep(gap.mul_f32(0.6 * jitter));
+        if g > 0.0 && engine.shared.strikes.load(Acquire) != strikes {
+            read.push((g, f32::from_bits(engine.shared.strength.load(Relaxed))));
+        }
         engine.send(Order::Key(Event::Key { code, down: false, t: clock.now() }));
-        std::thread::sleep(gap.mul_f32(0.4 * jitter));
+        // The next strike shakes the laptop before its key event comes.
+        let pause = gap.mul_f32(0.4 * jitter);
+        g = 0.06 * 4f32.powf(any());
+        engine.send(Order::Shake(Impact::new(clock.now() + pause.as_nanos() as u64, g, [any(), any(), any()])));
+        std::thread::sleep(pause);
     }
     let share = 100.0 * (cpu_seconds() - cpu) / ((clock.now() - began) as f64 * 1e-9);
     println!("{count} made-up keys, CPU {share:.2} % of one core");
+    read.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let quarter = read.len().div_ceil(4).max(1);
+    let means: Vec<String> = read.chunks(quarter).map(|c| format!("{:.2}", c.iter().map(|r| r.1).sum::<f32>() / c.len() as f32)).collect();
+    println!("measured strength, from the softest quarter of the strikes to the hardest: {} (n = {})", means.join(", "), read.len());
     let (tx, rx) = std::sync::mpsc::channel();
     engine.send(Order::Measured(tx));
     if let Ok(Some(t)) = rx.recv() {

@@ -28,7 +28,10 @@ pub enum Hit {
         /// When the key event happened (host ticks). Only used to measure latency.
         at: u64,
     },
-    Adjust { id: u32, strength: f32 },
+    Adjust {
+        id: u32,
+        strength: f32,
+    },
 }
 
 /// Single-producer, single-consumer ring.
@@ -350,11 +353,15 @@ mod tests {
 
     /// A 60 ms burst with energy below and above the treble split.
     fn burst(layers: usize) -> Vec<u8> {
-        let wave = |k: f32| (0..2880).map(|i| {
-            let t = i as f32 / 48_000.0;
-            let tau = 2.0 * std::f32::consts::PI;
-            k * (-t * 60.0).exp() * (0.45 * (tau * 300.0 * t).sin() + 0.45 * (tau * 5000.0 * t).sin())
-        }).collect::<Vec<f32>>();
+        let wave = |k: f32| {
+            (0..2880)
+                .map(|i| {
+                    let t = i as f32 / 48_000.0;
+                    let tau = 2.0 * std::f32::consts::PI;
+                    k * (-t * 60.0).exp() * (0.45 * (tau * 300.0 * t).sin() + 0.45 * (tau * 5000.0 * t).sin())
+                })
+                .collect::<Vec<f32>>()
+        };
         let s = Sound { press: (0..layers).map(|_| wave(1.0)).collect(), release: wave(0.5) };
         write("Burst", "", 48_000, &[s], &[Some(0); 128])
     }

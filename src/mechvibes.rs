@@ -50,7 +50,12 @@ impl Json {
             Json::List(a.iter().map(|v| Self::from(&v, depth + 1)).collect())
         } else if let Some(d) = o.downcast_ref::<NSDictionary>() {
             let (keys, values) = d.to_vecs();
-            Json::Map(keys.iter().zip(&values).map(|(k, v)| (k.downcast_ref::<NSString>().map_or(String::new(), |k| k.to_string()), Self::from(v, depth + 1))).collect())
+            Json::Map(
+                keys.iter()
+                    .zip(&values)
+                    .map(|(k, v)| (k.downcast_ref::<NSString>().map_or(String::new(), |k| k.to_string()), Self::from(v, depth + 1)))
+                    .collect(),
+            )
         } else {
             Json::Other
         }
@@ -331,10 +336,12 @@ mod tests {
         }
         /// `bursts` are (start in ms, level) of decaying 900 Hz tones in a file of `ms`.
         fn audio(&self, name: &str, ms: usize, bursts: &[(f32, f32)]) {
-            let x: Vec<f32> = (0..ms * 48).map(|i| {
-                let t = i as f32 / 48.0;
-                bursts.iter().filter(|b| t >= b.0).map(|b| b.1 * (-(t - b.0) / 6.0).exp() * ((t - b.0) * 5.65).sin()).sum()
-            }).collect();
+            let x: Vec<f32> = (0..ms * 48)
+                .map(|i| {
+                    let t = i as f32 / 48.0;
+                    bursts.iter().filter(|b| t >= b.0).map(|b| b.1 * (-(t - b.0) / 6.0).exp() * ((t - b.0) * 5.65).sin()).sum()
+                })
+                .collect();
             decode::write_wav(&self.0.join(name), &[&x], RATE).unwrap();
         }
     }
@@ -354,7 +361,9 @@ mod tests {
         let d = Dir::new("v1");
         // Two keystrokes of 200 ms, each with a press 25 ms in and a release at 120 ms.
         d.audio("sound.wav", 400, &[(25.0, 0.6), (120.0, 0.2), (225.0, 0.3), (320.0, 0.1)]);
-        d.config(r#"{"id":"x","name":"Classic","key_define_type":"single","sound":"sound.wav","defines":{"30":[0,200],"57":[200,200],"99999":[0,200],"31":null}}"#);
+        d.config(
+            r#"{"id":"x","name":"Classic","key_define_type":"single","sound":"sound.wav","defines":{"30":[0,200],"57":[200,200],"99999":[0,200],"31":null}}"#,
+        );
         let p = open(&d);
         assert_eq!((p.name.as_str(), p.sounds, p.layers), ("Classic", 2, 1));
         let (a, space) = (p.sound_for(0).unwrap(), p.sound_for(49).unwrap());
@@ -376,8 +385,10 @@ mod tests {
     fn newer_format_with_touching_and_separate_halves() {
         let d = Dir::new("v2");
         d.audio("s.wav", 600, &[(25.0, 0.6), (130.0, 0.2), (300.0, 0.5), (500.0, 0.2)]);
-        d.config(r#"{"config_version":"2","name":"New","author":"Someone","definition_method":"single","audio_file":"s.wav",
-            "definitions":{"KeyA":{"timing":[[0,100],[100,200]]},"Space":{"timing":[[290,400],[490,600]]},"KeyB":{"timing":[[0,1],[2,3],[4,5]]}}}"#);
+        d.config(
+            r#"{"config_version":"2","name":"New","author":"Someone","definition_method":"single","audio_file":"s.wav",
+            "definitions":{"KeyA":{"timing":[[0,100],[100,200]]},"Space":{"timing":[[290,400],[490,600]]},"KeyB":{"timing":[[0,1],[2,3],[4,5]]}}}"#,
+        );
         let p = open(&d);
         assert_eq!((p.sounds, p.credit.as_str()), (2, "By Someone"));
         for code in [0, 49] {

@@ -55,7 +55,7 @@ pub struct Sensor {
     driver: IoObject,
     interval: CFStringRef,
     run_loop: CFRunLoopRef,
-    modes: Vec<CFStringRef>,
+    mode: CFStringRef,
     inbox: Box<Inbox>,
     _buffer: Box<[u8; 64]>,
     on: bool,
@@ -94,8 +94,9 @@ fn find(class: &std::ffi::CStr) -> Option<IoObject> {
 
 impl Sensor {
     /// Opens the sensor without starting it. Readings arrive while the current thread's run loop runs
-    /// in one of `modes`. The error says why there is no sensor, in words for the menu.
-    pub fn open(modes: &[CFStringRef]) -> Result<Sensor, String> {
+    /// in `mode`. It can only be one: scheduling a device in a second mode takes it out of the first.
+    /// The error says why there is no sensor, in words for the menu.
+    pub fn open(mode: CFStringRef) -> Result<Sensor, String> {
         let service = find(c"AppleSPUHIDDevice").ok_or("This Mac has no motion sensor")?;
         let Some(driver) = find(c"AppleSPUHIDDriver") else {
             // SAFETY: owned by us, not used again.
@@ -119,10 +120,8 @@ impl Sensor {
             }
             IOHIDDeviceRegisterInputReportWithTimeStampCallback(device, buffer.as_mut_ptr(), 64, arrived, (&raw mut *inbox).cast());
             let run_loop = CFRunLoopGetCurrent();
-            for &m in modes {
-                IOHIDDeviceScheduleWithRunLoop(device, run_loop, m);
-            }
-            Ok(Sensor { device, driver, interval: cfstr(c"ReportInterval"), run_loop, modes: modes.to_vec(), inbox, _buffer: buffer, on: false, shared: false })
+            IOHIDDeviceScheduleWithRunLoop(device, run_loop, mode);
+            Ok(Sensor { device, driver, interval: cfstr(c"ReportInterval"), run_loop, mode, inbox, _buffer: buffer, on: false, shared: false })
         }
     }
 
@@ -158,9 +157,7 @@ impl Drop for Sensor {
         self.stop();
         // SAFETY: releases exactly what `open` created, on the same thread, before the buffers go.
         unsafe {
-            for &m in &self.modes {
-                IOHIDDeviceUnscheduleFromRunLoop(self.device, self.run_loop, m);
-            }
+            IOHIDDeviceUnscheduleFromRunLoop(self.device, self.run_loop, self.mode);
             IOHIDDeviceClose(self.device, 0);
             CFRelease(self.device);
             CFRelease(self.interval);
@@ -183,5 +180,30 @@ mod tests {
         assert_eq!(parse(&r, 9), Some(Reading { t: 9, counter: 0x0102_0304, g: [0.0, 0.5, -1.0] }));
         assert_eq!(parse(&r[..21], 9), None);
         assert_eq!(parse(&[], 9), None);
+    }
+
+    /// Needs a MacBook: `cargo test --release real_sensor -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_sensor_streams_and_stops() {
+        let mode = cfstr(c"KeyThockTest");
+        let mut s = Sensor::open(mode).unwrap();
+        let count = |s: &mut Sensor, seconds: f64| {
+            let (clock, mut n) = (Clock::new(), 0);
+            let end = clock.now() + (seconds * 1e9) as u64;
+            while clock.now() < end {
+                // SAFETY: the callback only touches the sensor's inbox, which nobody borrows here.
+                unsafe { CFRunLoopRunInMode(mode, end.saturating_sub(clock.now()) as f64 * 1e-9, true) };
+                s.take(|_| n += 1);
+            }
+            n
+        };
+        assert!(s.start(false));
+        let on = count(&mut s, 1.0);
+        s.stop();
+        count(&mut s, 0.1);
+        let off = count(&mut s, 0.5);
+        println!("{on} readings in 1 s, {off} in 0.5 s after stopping");
+        assert!((700..900).contains(&on) && off == 0);
     }
 }

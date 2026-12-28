@@ -21,7 +21,8 @@ fn main() {
         _ => Err("usage: lab packs <Mechvibes soundpacks/keyboard folder> <output folder>
        lab render <folder of .ktpack files> <output folder>
        lab inspect <pack folder or .ktpack>...
-       lab keys <pack folder or .ktpack> <out.wav>".into()),
+       lab keys <pack folder or .ktpack> <out.wav>"
+            .into()),
     };
     if let Err(e) = done {
         eprintln!("{e}");
@@ -68,7 +69,16 @@ fn inspect(path: &Path) -> Result<(), String> {
     };
     println!(
         "{:<34} {:>3} sounds x{}  press ms {}  peak at ms {}  loud {}  peak {}  releases {} ms {} loud {}",
-        p.name, p.sounds, p.layers, range(&len), range(&to_peak), range(&loud), range(&peak), rel_len.len(), range(&rel_len), range(&rel_loud)
+        p.name,
+        p.sounds,
+        p.layers,
+        range(&len),
+        range(&to_peak),
+        range(&loud),
+        range(&peak),
+        rel_len.len(),
+        range(&rel_len),
+        range(&rel_loud)
     );
     Ok(())
 }
@@ -143,7 +153,8 @@ const PHRASE: &[u8] = &[17, 4, 14, 49, 12, 32, 34, 8, 40, 49, 11, 15, 31, 13, 45
 /// Types a phrase from the softest to the hardest strike and writes what the speakers would get.
 fn render(packs: &Path, out: &Path) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let mut files: Vec<_> = std::fs::read_dir(packs).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ktpack")).collect();
+    let mut files: Vec<_> =
+        std::fs::read_dir(packs).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ktpack")).collect();
     files.sort();
     println!("{:<16} {:>30} {:>30} {:>12}", "", "peak at strength 0 .5 1", "20 ms level, dBFS", "10 slams");
     for f in files {
@@ -175,10 +186,13 @@ fn render(packs: &Path, out: &Path) -> Result<(), String> {
         };
         let (mut peaks, mut levels) = (String::new(), String::new());
         for s in [0.0, 0.5, 1.0] {
-            let v: Vec<(f32, f32)> = PHRASE.iter().map(|&c| {
-                let (l, _) = play(&[(0, press(0, c, s, false))], 9600);
-                (slicer::peak(&l), slicer::loudness(&l, 48_000))
-            }).collect();
+            let v: Vec<(f32, f32)> = PHRASE
+                .iter()
+                .map(|&c| {
+                    let (l, _) = play(&[(0, press(0, c, s, false))], 9600);
+                    (slicer::peak(&l), slicer::loudness(&l, 48_000))
+                })
+                .collect();
             peaks += &format!(" {:>8.3}", v.iter().map(|x| x.0).fold(0.0, f32::max));
             levels += &format!(" {:>8.1}", 20.0 * median(v.iter().map(|x| x.1).collect()).log10());
         }

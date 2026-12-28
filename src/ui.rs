@@ -223,11 +223,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(simulated:))]
-        fn simulated(&self, _: Option<&AnyObject>) {
-            NSApplication::sharedApplication(self.mtm()).terminate(None);
-        }
-
         #[unsafe(method(closeMenu:))]
         fn close_menu(&self, _: &NSTimer) {
             if let Some(m) = self.ivars().item.get().and_then(|i| i.menu(self.mtm())) {
@@ -301,9 +296,7 @@ fn opens_at_login() -> bool {
 fn set_opens_at_login(on: bool) -> Result<(), String> {
     let s = login_service().ok_or("This version of macOS does not support it.")?;
     // SAFETY: both methods take an NSError out-parameter and return BOOL.
-    let r: Result<(), Retained<NSError>> = unsafe {
-        if on { msg_send![&s, registerAndReturnError: _] } else { msg_send![&s, unregisterAndReturnError: _] }
-    };
+    let r: Result<(), Retained<NSError>> = unsafe { if on { msg_send![&s, registerAndReturnError: _] } else { msg_send![&s, unregisterAndReturnError: _] } };
     r.map_err(|e| e.localizedDescription().to_string())
 }
 
@@ -464,7 +457,12 @@ impl Delegate {
             &parts.key_ups,
             &NSMenuItem::separatorItem(mtm),
             &self.slider("Volume", "How loud the keys are", volume, sel!(volume:)),
-            &self.slider("Sensitivity", "Far left: every key sounds the same. Far right: small differences in force sound large.", sensitivity, sel!(sensitivity:)),
+            &self.slider(
+                "Sensitivity",
+                "Far left: every key sounds the same. Far right: small differences in force sound large.",
+                sensitivity,
+                sel!(sensitivity:),
+            ),
             &self.row(24.0, &[&strike, &parts.meter]),
             &NSMenuItem::separatorItem(mtm),
             &parts.sound_header,

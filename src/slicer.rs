@@ -87,10 +87,7 @@ pub fn cut(x: &[f32], rate: u32) -> Option<Cut> {
     };
     let frames = |a: usize, b: usize| (a * ms).saturating_sub(ms)..(b * ms).min(x.len());
     let press_end = release.map_or(e.len(), |(quiet, _)| (quiet + 6).max(start + 1).min(e.len()));
-    Some(Cut {
-        press: frames(start, ends(start, press_end)),
-        release: release.map(|(_, r)| frames(r, ends(r, e.len()))),
-    })
+    Some(Cut { press: frames(start, ends(start, press_end)), release: release.map(|(_, r)| frames(r, ends(r, e.len()))) })
 }
 
 /// Copies a piece out with a short fade at each end so that it cannot click.
@@ -130,12 +127,14 @@ mod tests {
     /// Bursts of decaying noise: (start in ms, level, decay time in ms).
     fn recording(len_ms: usize, bursts: &[(f32, f32, f32)]) -> Vec<f32> {
         let mut seed = 7u32;
-        (0..len_ms * 48).map(|i| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let noise = (seed >> 8) as f32 / (1 << 23) as f32 - 1.0;
-            let t = i as f32 / 48.0;
-            noise * (0.0001 + bursts.iter().filter(|b| t >= b.0).map(|b| b.1 * (-(t - b.0) / b.2).exp()).sum::<f32>())
-        }).collect()
+        (0..len_ms * 48)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f32 / (1 << 23) as f32 - 1.0;
+                let t = i as f32 / 48.0;
+                noise * (0.0001 + bursts.iter().filter(|b| t >= b.0).map(|b| b.1 * (-(t - b.0) / b.2).exp()).sum::<f32>())
+            })
+            .collect()
     }
 
     fn ms(r: &Range<usize>) -> (f32, f32) {

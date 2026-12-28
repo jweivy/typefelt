@@ -67,7 +67,15 @@ pub struct Output {
     listener: (AudioListener, *mut c_void),
 }
 
-extern "C" fn callback(_: u32, _: *const AudioTimeStamp, _: *const c_void, _: *const AudioTimeStamp, out: *mut AudioBufferList, when: *const AudioTimeStamp, ctx: *mut c_void) -> i32 {
+extern "C" fn callback(
+    _: u32,
+    _: *const AudioTimeStamp,
+    _: *const c_void,
+    _: *const AudioTimeStamp,
+    out: *mut AudioBufferList,
+    when: *const AudioTimeStamp,
+    ctx: *mut c_void,
+) -> i32 {
     // SAFETY: `ctx` is the boxed Shared, alive until the callback has been destroyed. The cells are only
     // touched while holding `lock`. Core Audio provides a valid, zeroed buffer list and timestamp.
     unsafe {
@@ -295,7 +303,8 @@ mod tests {
 
     fn layout(channels: &[u32], stereo: [u32; 2]) -> Vec<Vec<f32>> {
         let mut store: Vec<Vec<f32>> = channels.iter().map(|&c| vec![0.0; 4 * c as usize]).collect();
-        let mut buffers: Vec<AudioBuffer> = store.iter_mut().zip(channels).map(|(s, &c)| AudioBuffer { channels: c, bytes: 16 * c, data: s.as_mut_ptr() }).collect();
+        let mut buffers: Vec<AudioBuffer> =
+            store.iter_mut().zip(channels).map(|(s, &c)| AudioBuffer { channels: c, bytes: 16 * c, data: s.as_mut_ptr() }).collect();
         // SAFETY: the buffers describe `store`.
         unsafe { write(&mut buffers, 2, &[0.1, 0.2], &[0.5, 0.6], stereo) };
         store

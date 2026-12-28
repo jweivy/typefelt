@@ -25,13 +25,18 @@ pub fn imported_folder() -> PathBuf {
 }
 
 fn list_folder(folder: &Path, imported: bool) -> Vec<Entry> {
-    let mut found: Vec<Entry> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| {
-        let path = e.path();
-        if path.extension()? != "ktpack" {
-            return None;
-        }
-        Some(Entry { id: path.file_stem()?.to_str()?.into(), name: Pack::name_of(&path)?, path, imported })
-    }).collect();
+    let mut found: Vec<Entry> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension()? != "ktpack" {
+                return None;
+            }
+            Some(Entry { id: path.file_stem()?.to_str()?.into(), name: Pack::name_of(&path)?, path, imported })
+        })
+        .collect();
     found.sort_by_key(|e| e.name.to_lowercase());
     found
 }

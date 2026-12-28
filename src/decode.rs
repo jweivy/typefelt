@@ -43,7 +43,17 @@ pub fn mono(path: &Path) -> Result<Vec<f32>, String> {
         }
         // Native float, packed, interleaved; keep the channels and average them below.
         let channels = from.channels;
-        let to = StreamFormat { rate: RATE as f64, format: four(b"lpcm"), flags: 1 | 8, bytes_per_packet: 4 * channels, frames_per_packet: 1, bytes_per_frame: 4 * channels, channels, bits: 32, reserved: 0 };
+        let to = StreamFormat {
+            rate: RATE as f64,
+            format: four(b"lpcm"),
+            flags: 1 | 8,
+            bytes_per_packet: 4 * channels,
+            frames_per_packet: 1,
+            bytes_per_frame: 4 * channels,
+            channels,
+            bits: 32,
+            reserved: 0,
+        };
         let e = ExtAudioFileSetProperty(f.0, four(b"cfmt"), size_of::<StreamFormat>() as u32, (&raw const to).cast());
         if e != 0 {
             return Err(fail("cannot convert this audio format", e));
