@@ -26,6 +26,8 @@ const IDLE_AFTER: u64 = 10_000 * MS;
 /// A sound may wait for the sensor until this long after the key event, if the strike cannot be judged
 /// yet and the next readings are due by then. See "Timing" in SPEC.md.
 const PATIENCE: u64 = 8 * MS;
+/// Keyboards that repeat keys by themselves do so at least this often.
+const LONGEST_REPEAT: u64 = 1_200 * MS;
 /// How often to empty the sensor's queue while nobody is typing. It overflows after 420 ms.
 const COLLECT_EVERY: u64 = 250 * MS;
 /// After sound output failed, wait this long before a key tries again.
@@ -186,6 +188,8 @@ impl Handle {
 struct Held {
     id: u32,
     strength: f32,
+    /// When it went down or last repeated.
+    t: u64,
 }
 
 /// A key whose sound waits for the sensor.
@@ -360,8 +364,12 @@ impl Engine {
     }
 
     fn press(&mut self, code: u8, t: u64) {
-        // A key that is already down is repeating (some keyboards do that themselves).
-        if self.down[code as usize].is_some() {
+        // A key that is already down is repeating (some keyboards do that themselves). If that was long
+        // ago its release went unseen, for instance because Tab moved on to a password field.
+        if let Some(held) = &mut self.down[code as usize]
+            && t < held.t + LONGEST_REPEAT
+        {
+            held.t = t;
             return;
         }
         let Some(sound) = self.pack.as_ref().and_then(|p| p.sound_for(code)) else { return };
@@ -372,7 +380,7 @@ impl Engine {
         self.meter.set_sensitivity(f32::from_bits(self.shared.sensitivity.load(Relaxed)));
         self.next_id = self.next_id.wrapping_add(1);
         let (strength, good) = self.meter.begin(self.next_id, t, keys::key(code).zone());
-        self.down[code as usize] = Some(Held { id: self.next_id, strength });
+        self.down[code as usize] = Some(Held { id: self.next_id, strength, t });
         self.last_key = t.max(self.last_key);
         self.undecided.push(Undecided { id: self.next_id, code, sound, t, strength, good });
         self.wake_sensor();
