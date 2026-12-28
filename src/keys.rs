@@ -84,6 +84,11 @@ pub fn key(code: u8) -> Key {
     }
 }
 
+/// Codes that a Mac keyboard can send.
+pub fn is_real(code: u8) -> bool {
+    code == 63 || NAMES.iter().any(|&(_, c)| c == code)
+}
+
 /// Key names used by Mechvibes "V2" packs, with the matching macOS key code.
 const NAMES: &[(&str, u8)] = &[
     ("KeyA", 0), ("KeyS", 1), ("KeyD", 2), ("KeyF", 3), ("KeyH", 4), ("KeyG", 5), ("KeyZ", 6), ("KeyX", 7),
