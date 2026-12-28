@@ -41,8 +41,6 @@ pub struct CFRunLoopSourceContext {
     pub perform: extern "C" fn(*mut c_void),
 }
 
-/// `CFRunLoopRunInMode` returned because nothing is scheduled in that mode.
-
 /// A constant CFString. Made once per call site's use and never released.
 pub fn cfstr(s: &CStr) -> CFStringRef {
     // SAFETY: valid C string; 0x0800_0100 is UTF-8.

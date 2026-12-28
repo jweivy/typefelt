@@ -43,7 +43,7 @@ const TYPED: [u8; 12] = [17, 4, 14, 49, 12, 32, 34, 8, 40, 49, 51, 36];
 pub fn run(engine: &Remote, per_second: f32, seconds: f32) {
     let clock = Clock::new();
     std::thread::sleep(Duration::from_millis(300));
-    let gap = Duration::from_secs_f32(1.0 / per_second.clamp(0.1, 100.0));
+    let gap = Duration::from_secs_f32(1.0 / per_second.clamp(0.01, 100.0));
     let count = (seconds * per_second) as usize;
     let (cpu, began) = (cpu_seconds(), clock.now());
     let (mut random, mut g, mut read) = (1u32, 0.0, vec![]);
@@ -94,7 +94,7 @@ fn print(mut t: Timings) {
     }
     // The first key also waits for the sound output to start.
     println!("first key after idle to device: {:.1} ms", t.to_device.remove(0) as f32 / 1000.0);
-    line("key to device", &mut t.to_device, "ms");
+    line("key press to device", &mut t.to_device, "ms");
     line("audible callback", &mut t.busy, "us");
     println!("{} callbacks", t.calls);
 }

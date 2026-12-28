@@ -402,6 +402,7 @@ impl Engine {
 
     fn release(&mut self, code: u8, t: u64) {
         let Some(held) = self.down[code as usize].take() else { return };
+        self.last_key = t.max(self.last_key);
         // Up again while the press still waits: keep the order.
         if let Some(i) = self.undecided.iter().position(|u| u.id == held.id) {
             self.strike(i);

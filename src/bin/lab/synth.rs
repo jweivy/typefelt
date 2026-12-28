@@ -93,6 +93,8 @@ fn with_rattle(mut x: Vec<f32>, m: &Material, contact: f32, size: f32, seed: u32
 
 fn to_level(x: Vec<f32>, loud: f32) -> Vec<f32> {
     let mut v = slicer::piece(&x, 0..x.len(), RATE);
+    // Below that a small speaker only wastes its travel.
+    slicer::high_pass(&mut v, 40.0, RATE as f32);
     let gain = (loud / slicer::loudness(&v, RATE).max(1e-6)).min(0.97 / slicer::peak(&v).max(1e-6));
     v.iter_mut().for_each(|s| *s *= gain);
     // Stop where it can no longer be heard.

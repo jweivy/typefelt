@@ -25,6 +25,9 @@ const GIVE_UP: u64 = 45 * MS;
 const RING_DOWN_MS: f32 = 14.0;
 /// Strength when nothing is known: a little under the middle.
 const UNKNOWN: f32 = 0.42;
+/// Slope from force to strength. With this and the mixer's curve, 5 dB more force makes about 5 dB more
+/// sound when the sensitivity is in the middle.
+const NATURAL: f32 = 0.45;
 /// A prediction is good enough to play when it is usually this close to the final level, in dB.
 const GOOD_DB: f32 = 2.5;
 
@@ -368,7 +371,7 @@ impl StrikeMeter {
         // Trust the prediction as far as it has proved right, and what is usual for the rest.
         let trust = self.usual.spread.powi(2) / (self.usual.spread.powi(2) + var);
         let z = trust * self.usual.score(db(best.level) + grows, p.zone);
-        Estimate { strength: 0.5 + 0.5 * (0.6 * self.contrast * z).tanh(), good: var < GOOD_DB * GOOD_DB, peak: Some(best) }
+        Estimate { strength: 0.5 + 0.5 * (NATURAL * self.contrast * z).tanh(), good: var < GOOD_DB * GOOD_DB, peak: Some(best) }
     }
 }
 

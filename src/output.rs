@@ -39,7 +39,7 @@ fn set(object: u32, a: AudioAddress, v: u32) -> i32 {
 /// Timings gathered by the audio thread when `--simulate` asks for them.
 pub struct Timings {
     pub clock: Clock,
-    /// Microseconds from each key event to its first frame reaching the device.
+    /// Microseconds from each key press to its first frame reaching the device.
     pub to_device: Vec<u32>,
     /// Nanoseconds spent in each audible callback, and the number of callbacks.
     pub busy: Vec<u32>,
@@ -98,7 +98,7 @@ extern "C" fn callback(
             }
             if let Some(t) = &mut *s.timings.get() {
                 for &at in &mixer.started[..mixer.started_count] {
-                    if t.to_device.len() < t.to_device.capacity() {
+                    if at != 0 && t.to_device.len() < t.to_device.capacity() {
                         t.to_device.push((t.clock.ns((*when).host_time.saturating_sub(at)) / 1000) as u32);
                     }
                 }

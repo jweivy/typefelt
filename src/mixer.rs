@@ -100,7 +100,7 @@ impl Tone {
             // The layers already carry the change of colour.
             return Tone { gain, treble: 1.0, layer: v * (layers - 1) as f32 };
         }
-        let treble = if v < 0.5 { db(-13.0 * (1.0 - 2.0 * v)) } else { db(4.5 * (2.0 * v - 1.0)) };
+        let treble = if v < 0.5 { db(-8.0 * (1.0 - 2.0 * v)) } else { db(4.5 * (2.0 * v - 1.0)) };
         Tone { gain, treble, layer: 0.0 }
     }
 
@@ -500,6 +500,32 @@ mod tests {
             let (l, _) = run(&mut m, 9000);
             let end = l.iter().rposition(|&x| x.abs() > 0.005).unwrap() as f32 / rate;
             assert!((end - 0.060).abs() < 0.001, "{end} s at {rate}");
+        }
+    }
+
+    /// `cargo test --release render_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn render_cost() {
+        for name in ["mx-black", "walnut"] {
+            let pack = Pack::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("packs/{name}.ktpack"))).unwrap();
+            let (mut tx, rx) = channel();
+            let mut m = Mixer::new(rx, 44_100.0);
+            m.set_pack(Some(Arc::new(pack)));
+            let (mut l, mut r, mut took) = ([0.0; 128], [0.0; 128], vec![]);
+            for round in 0..1500u32 {
+                for i in 0..VOICES as u32 {
+                    tx.send(start(round * 100 + i, 0, 0.5 + 0.4 * (i as f32 / VOICES as f32)));
+                }
+                for _ in 0..6 {
+                    let began = std::time::Instant::now();
+                    m.render(&mut l, &mut r, 0.7);
+                    took.push(began.elapsed().as_nanos() as f32 / 1000.0);
+                    assert_eq!(m.voices.iter().filter(|v| v.on).count(), VOICES);
+                }
+            }
+            took.sort_by(f32::total_cmp);
+            println!("{name}: {VOICES} voices, 128 frames: median {:.1}, p99 {:.1} us", took[took.len() / 2], took[took.len() * 99 / 100]);
         }
     }
 
