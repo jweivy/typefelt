@@ -2,7 +2,7 @@
 //! without permission to listen. Keys come from another thread and wake the engine by message, as the
 //! event tap does; only the way from the keyboard through macOS to the tap is missing.
 
-use crate::engine::{Handle, Order};
+use crate::engine::{Order, Remote};
 use crate::output::Timings;
 use crate::sys::Clock;
 use crate::tap::Event;
@@ -11,9 +11,8 @@ use std::time::Duration;
 const TYPED: [u8; 12] = [17, 4, 14, 49, 12, 32, 34, 8, 40, 49, 51, 36];
 
 /// Blocks for `seconds`, then prints what it measured.
-pub fn run(engine: &Handle, per_second: f32, seconds: f32) {
+pub fn run(engine: &Remote, per_second: f32, seconds: f32) {
     let clock = Clock::new();
-    engine.send(Order::Measure);
     std::thread::sleep(Duration::from_millis(300));
     let gap = Duration::from_secs_f32(1.0 / per_second.clamp(0.1, 100.0));
     let count = (seconds * per_second) as usize;

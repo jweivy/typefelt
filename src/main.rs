@@ -1,15 +1,22 @@
-use key_thock::engine::{Handle, Order, Shared};
-use key_thock::pack::Pack;
-use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
+use key_thock::ui::{self, Options};
+
+const HELP: &str = "Key Thock: open the app without arguments.
+  --simulate <keys per second> <seconds>   measure latency and CPU with made-up keys, silently
+  --show-menu                              open the menu once after starting";
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let shared = Arc::new(Shared::default());
-    shared.key_up_sounds.store(true, Relaxed);
-    shared.sensitivity.store(0.5f32.to_bits(), Relaxed);
-    let mut h = Handle::spawn(shared.clone());
-    h.send(Order::Pack(Arc::new(Pack::open(std::path::Path::new(&args[2])).unwrap())));
-    key_thock::simulate::run(&h, args[0].parse().unwrap(), args[1].parse().unwrap());
-    h.quit();
+    let mut options = Options::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut number = || args.next().and_then(|a| a.parse::<f32>().ok()).filter(|v| *v > 0.0);
+        match a.as_str() {
+            "--show-menu" => options.show_menu = true,
+            "--simulate" => match (number(), number()) {
+                (Some(rate), Some(seconds)) => options.simulate = Some((rate, seconds)),
+                _ => return eprintln!("{HELP}"),
+            },
+            _ => return eprintln!("{HELP}"),
+        }
+    }
+    ui::run(options);
 }

@@ -99,6 +99,13 @@ impl Pack {
         Ok(pack)
     }
 
+    /// Just the name, for the menu, without mapping the file.
+    pub fn name_of(path: &Path) -> Option<String> {
+        let mut head = [0u8; KEYMAP];
+        std::io::Read::read_exact(&mut File::open(path).ok()?, &mut head).ok()?;
+        Some(text(&head[16..16 + NAME])).filter(|n| &head[..4] == MAGIC && !n.is_empty())
+    }
+
     pub fn from_vec(v: Vec<u8>) -> Result<Pack, String> {
         // Copy into u64s so that the audio is aligned.
         let mut words = vec![0u64; v.len().div_ceil(8)];
@@ -236,7 +243,9 @@ pub(crate) mod tests {
         let path = std::env::temp_dir().join(format!("key-thock-test-{}.ktpack", std::process::id()));
         std::fs::write(&path, sample(1)).unwrap();
         let p = Pack::open(&path).unwrap();
+        assert_eq!(Pack::name_of(&path).as_deref(), Some("Test pack"));
         std::fs::remove_file(&path).unwrap();
+        assert_eq!(Pack::name_of(&path), None);
         // Still readable after the file is gone: the mapping keeps it alive.
         assert_eq!(p.pcm().len(), 280);
         assert_eq!(p.press(0, 0), Span { start: 0, len: 100 });

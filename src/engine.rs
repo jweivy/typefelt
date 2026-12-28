@@ -114,6 +114,20 @@ extern "C" fn key_event(_: *mut c_void, kind: u32, e: CGEventRef, inbox: *mut c_
     e
 }
 
+/// Sends orders to the engine from any thread.
+#[derive(Clone)]
+pub struct Remote {
+    pub shared: Arc<Shared>,
+    bell: &'static Bell,
+}
+
+impl Remote {
+    pub fn send(&self, order: Order) {
+        self.bell.orders.lock().unwrap().push(order);
+        self.bell.ring();
+    }
+}
+
 /// The menu's end of the engine.
 pub struct Handle {
     pub shared: Arc<Shared>,
@@ -146,8 +160,11 @@ impl Handle {
     }
 
     pub fn send(&self, order: Order) {
-        self.bell.orders.lock().unwrap().push(order);
-        self.bell.ring();
+        self.remote().send(order);
+    }
+
+    pub fn remote(&self) -> Remote {
+        Remote { shared: self.shared.clone(), bell: self.bell }
     }
 
     /// Stops the sensor and the sound, and waits until that has happened.

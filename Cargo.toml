@@ -21,7 +21,15 @@ path = "src/bin/lab/main.rs"
 [dependencies]
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSJSONSerialization", "NSObject", "NSString", "NSValue",
+    "std", "NSArray", "NSAttributedString", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry",
+    "NSJSONSerialization", "NSNotification", "NSObject", "NSProcessInfo", "NSRunLoop", "NSString", "NSThread", "NSTimer",
+    "NSURL", "NSUserDefaults", "NSValue", "objc2-core-foundation",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "NSAlert", "NSApplication", "NSAttributedString", "NSButton", "NSCell", "NSColor", "NSControl", "NSFont", "NSGraphics", "NSImage",
+    "NSLevelIndicator", "NSLevelIndicatorCell", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSResponder",
+    "NSRunningApplication", "NSSavePanel", "NSSlider", "NSStatusBar", "NSStatusBarButton", "NSStatusItem",
+    "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace", "NSEvent", "objc2-core-foundation",
 ] }
 
 [profile.release]
