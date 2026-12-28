@@ -1,0 +1,16 @@
+[package]
+name = "key-thock"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Mechanical keyboard sounds for a MacBook, matched to how hard each key is struck."
+
+[lib]
+name = "key_thock"
+path = "src/lib.rs"
+
+[[bin]]
+name = "key-thock"
+path = "src/main.rs"
+
+[dependencies]
