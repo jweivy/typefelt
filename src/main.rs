@@ -2,7 +2,7 @@ use key_thock::ui::{self, Options};
 
 const HELP: &str = "Key Thock: open the app without arguments.
   --simulate <keys per second> <seconds>   measure latency and CPU with made-up keys, silently
-  --show-menu                              open the menu once after starting";
+  --show-menu                              open the menu for three seconds after starting";
 
 fn main() {
     let mut options = Options::default();

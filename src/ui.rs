@@ -34,12 +34,12 @@ Keys are never stored or sent anywhere. The app has no network code.";
 pub struct Options {
     /// Made-up keys per second, and for how many seconds. Silent, and never listens to the keyboard.
     pub simulate: Option<(f32, f32)>,
-    /// Open the menu once.
+    /// Open the menu for three seconds.
     pub show_menu: bool,
 }
 
+/// The menu items that change.
 struct Parts {
-    item: Retained<NSStatusItem>,
     on: Retained<NSMenuItem>,
     status: Retained<NSTextField>,
     meter: Retained<NSLevelIndicator>,
@@ -53,6 +53,7 @@ struct Parts {
 pub struct Ivars {
     options: Options,
     engine: RefCell<Handle>,
+    item: OnceCell<Retained<NSStatusItem>>,
     parts: OnceCell<Parts>,
     packs: RefCell<Vec<(Entry, Retained<NSMenuItem>)>>,
     /// Runs while the menu is open, to move the strike meter.
@@ -91,7 +92,10 @@ define_class!(
     // SAFETY: the signatures match the protocol.
     unsafe impl NSMenuDelegate for Delegate {
         #[unsafe(method(menuNeedsUpdate:))]
-        fn needs_update(&self, _: &NSMenu) {
+        fn needs_update(&self, menu: &NSMenu) {
+            if self.ivars().parts.get().is_none() {
+                self.fill(menu);
+            }
             self.update();
         }
 
@@ -224,9 +228,21 @@ define_class!(
             NSApplication::sharedApplication(self.mtm()).terminate(None);
         }
 
+        #[unsafe(method(closeMenu:))]
+        fn close_menu(&self, _: &NSTimer) {
+            if let Some(m) = self.ivars().item.get().and_then(|i| i.menu(self.mtm())) {
+                m.cancelTracking();
+            }
+        }
+
         #[unsafe(method(showMenu:))]
         fn show_menu(&self, _: &NSTimer) {
-            if let Some(b) = self.ivars().parts.get().and_then(|p| p.item.button(self.mtm())) {
+            // SAFETY: `closeMenu:` is a method of this class; menus run timers of the common modes.
+            unsafe {
+                let t = NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(3.0, self, sel!(closeMenu:), None, false);
+                NSRunLoop::currentRunLoop().addTimer_forMode(&t, NSRunLoopCommonModes);
+            }
+            if let Some(b) = self.ivars().item.get().and_then(|i| i.button(self.mtm())) {
                 // SAFETY: opens the menu as a click would.
                 unsafe { b.performClick(None) };
             }
@@ -296,6 +312,7 @@ impl Delegate {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             options,
             engine: RefCell::new(engine),
+            item: OnceCell::new(),
             parts: OnceCell::new(),
             packs: RefCell::default(),
             refresh: RefCell::default(),
@@ -365,6 +382,42 @@ impl Delegate {
         shared.sensitivity.store(sensitivity.to_bits(), Relaxed);
         shared.key_up_sounds.store(d.boolForKey(&key("keyUpSounds")), Relaxed);
 
+        let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength);
+        if let (Some(b), Some(icon)) = (item.button(mtm), NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(MENU_ICON))) {
+            icon.setTemplate(true);
+            icon.setSize(NSSize::new(18.0, 18.0));
+            b.setImage(Some(&icon));
+            describe(&b, "Key Thock");
+        }
+        // Empty until it is opened for the first time: its sliders and labels would cost 3 MB.
+        let menu = NSMenu::new(mtm);
+        menu.setMinimumWidth(WIDTH);
+        menu.setDelegate(Some(ProtocolObject::from_ref(self)));
+        item.setMenu(Some(&menu));
+        let _ = v.item.set(item);
+
+        if let Some((per_second, seconds)) = v.options.simulate {
+            // From here on the engine refuses to listen to the real keyboard.
+            self.send(Order::Measure);
+            self.load_chosen_pack();
+            self.simulate(per_second, seconds);
+        } else {
+            self.load_chosen_pack();
+            self.apply_on();
+        }
+        if v.options.show_menu {
+            // SAFETY: `showMenu:` is a method of this class.
+            unsafe { NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(0.5, self, sel!(showMenu:), None, false) };
+        }
+    }
+
+    /// Creates the menu's contents.
+    fn fill(&self, menu: &NSMenu) {
+        let mtm = self.mtm();
+        let shared = self.shared();
+        let volume = defaults().floatForKey(&key("volume"));
+        let sensitivity = f32::from_bits(shared.sensitivity.load(Relaxed));
+
         // Header: name and what is going on.
         let name = label("Key Thock", 13.0, &NSColor::labelColor(), mtm);
         name.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
@@ -387,7 +440,6 @@ impl Delegate {
         strike.setFrame(frame(LEFT - 2.0, 3.0, 82.0, 17.0));
 
         let parts = Parts {
-            item: NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength),
             allow: self.command("Allow Keyboard Access\u{2026}", sel!(allow:), ""),
             sound_header: NSMenuItem::sectionHeaderWithTitle(&key("Sound"), mtm),
             import: self.command("Import Mechvibes Pack\u{2026}", sel!(importPack:), ""),
@@ -405,9 +457,6 @@ impl Delegate {
         // SAFETY: `terminate:` belongs to the application object.
         unsafe { quit.setTarget(Some(&NSApplication::sharedApplication(mtm))) };
 
-        let menu = NSMenu::new(mtm);
-        menu.setMinimumWidth(WIDTH);
-        menu.setDelegate(Some(ProtocolObject::from_ref(self)));
         for i in [
             &self.row(44.0, &[&name, &parts.status]),
             &parts.allow,
@@ -429,29 +478,8 @@ impl Delegate {
         ] {
             menu.addItem(i);
         }
-        if let (Some(b), Some(icon)) = (parts.item.button(mtm), NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(MENU_ICON))) {
-            icon.setTemplate(true);
-            icon.setSize(NSSize::new(18.0, 18.0));
-            b.setImage(Some(&icon));
-            describe(&b, "Key Thock");
-        }
-        parts.item.setMenu(Some(&menu));
-        let _ = v.parts.set(parts);
-        self.list_packs();
-
-        if let Some((per_second, seconds)) = v.options.simulate {
-            // From here on the engine refuses to listen to the real keyboard.
-            self.send(Order::Measure);
-            self.load_chosen_pack();
-            self.simulate(per_second, seconds);
-        } else {
-            self.load_chosen_pack();
-            self.apply_on();
-        }
-        if v.options.show_menu {
-            // SAFETY: `showMenu:` is a method of this class.
-            unsafe { NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(0.5, self, sel!(showMenu:), None, false) };
-        }
+        let _ = self.ivars().parts.set(parts);
+        self.list_packs(menu);
     }
 
     /// Makes the engine match the switch.
@@ -468,7 +496,7 @@ impl Delegate {
             let options = NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical;
             self.ivars().activity.replace(Some(info.beginActivityWithOptions_reason(options, &key("Playing key sounds"))));
         }
-        if let Some(b) = self.ivars().parts.get().and_then(|p| p.item.button(self.mtm())) {
+        if let Some(b) = self.ivars().item.get().and_then(|i| i.button(self.mtm())) {
             b.setAppearsDisabled(!on);
         }
     }
@@ -520,11 +548,9 @@ impl Delegate {
     }
 
     /// Fills the Sound section.
-    fn list_packs(&self) {
+    fn list_packs(&self, menu: &NSMenu) {
         let v = self.ivars();
         let Some(p) = v.parts.get() else { return };
-        // SAFETY: the menu is alive as long as the status item, which `parts` holds.
-        let Some(menu) = (unsafe { p.import.menu() }) else { return };
         for (_, i) in v.packs.take() {
             menu.removeItem(&i);
         }
@@ -540,11 +566,10 @@ impl Delegate {
     }
 
     fn load_chosen_pack(&self) {
-        let v = self.ivars();
-        let chosen = defaults().stringForKey(&key("pack")).map(|s| s.to_string());
-        let packs = v.packs.borrow();
-        let found = packs.iter().find(|(e, _)| Some(&e.id) == chosen.as_ref()).or_else(|| packs.iter().find(|(e, _)| e.id == FIRST_PACK));
-        if let Some((e, _)) = found.or(packs.first()) {
+        let chosen = defaults().stringForKey(&key("pack")).map(|s| s.to_string()).unwrap_or_default();
+        let packs = library::list();
+        let find = |id: &str| packs.iter().find(|e| e.id == id);
+        if let Some(e) = find(&chosen).or_else(|| find(FIRST_PACK)).or(packs.first()) {
             self.use_pack(e, false);
         }
     }
@@ -578,7 +603,9 @@ impl Delegate {
         // A long pack takes a second or so to convert, which is not worth a progress window.
         match library::import(&folder) {
             Ok(id) => {
-                self.list_packs();
+                if let Some(menu) = self.ivars().item.get().and_then(|i| i.menu(mtm)) {
+                    self.list_packs(&menu);
+                }
                 if let Some((e, _)) = self.ivars().packs.borrow().iter().find(|(e, _)| e.id == id) {
                     self.use_pack(e, true);
                 }
