@@ -194,4 +194,32 @@ mod tests {
         assert!(loudness(&tone(1000.0), RATE) > 10.0 * loudness(&tone(40.0), RATE));
         assert!((loudness(&tone(4000.0), RATE) - 0.7).abs() < 0.05);
     }
+
+    #[test]
+    fn odd_audio_never_panics() {
+        let mut seed = 5u32;
+        let mut any = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        for round in 0..3000 {
+            // Mostly short, sometimes empty, with bursts anywhere, including at the very ends.
+            let n = [any(60), any(3000), any(30_000)][round % 3] as usize;
+            let mut x = vec![0f32; n];
+            for _ in 0..any(4) {
+                let (at, level, decay) = (any(n as u32 + 1) as usize, any(200) as f32 / 100.0, 1.0 + any(900) as f32);
+                for (i, v) in x[at..].iter_mut().enumerate() {
+                    *v += level * (-(i as f32) / decay).exp() * (any(2001) as f32 / 1000.0 - 1.0);
+                }
+            }
+            if let Some(c) = cut(&x, 48_000) {
+                assert!(c.press.start <= c.press.end && c.press.end <= n, "{:?} of {n}", c.press);
+                piece(&x, c.press, 48_000);
+                if let Some(r) = c.release {
+                    assert!(r.start <= r.end && r.end <= n, "{r:?} of {n}");
+                    piece(&x, r, 48_000);
+                }
+            }
+        }
+    }
 }
