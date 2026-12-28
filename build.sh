@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds and signs "build/Key Thock.app". Installs nothing.
+# Builds and signs "target/Key Thock.app". Installs nothing.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -7,7 +7,9 @@ CARGO=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
 export MACOSX_DEPLOYMENT_TARGET=14.0
 "$CARGO" build --release --bin key-thock
 
-APP="build/Key Thock.app"
+# In target/, because iCloud syncs ~/Documents and puts attributes on apps there, which can make signing
+# fail. It leaves cargo's target folder alone, but no other folder that was tried.
+APP="target/Key Thock.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/key-thock "$APP/Contents/MacOS/key-thock"
@@ -39,4 +41,5 @@ PLIST
 # hardened runtime also stops other programs from loading code into an app that can hear the keyboard.
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 codesign --force --options runtime --sign "${IDENTITY:--}" "$APP"
+codesign --verify --strict "$APP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1 | tr -d ' '))"

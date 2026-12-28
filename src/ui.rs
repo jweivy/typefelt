@@ -2,6 +2,7 @@
 
 use crate::engine::{Handle, Order, Shared};
 use crate::library::{self, Entry};
+use crate::output;
 use crate::pack::Pack;
 use crate::simulate;
 use crate::sys::{CGPreflightListenEventAccess, CGRequestListenEventAccess, IsSecureEventInputEnabled};
@@ -517,6 +518,7 @@ impl Delegate {
         match state {
             s if !s.listening => "Could not listen. Quit and open again.".into(),
             s if s.no_sound.is_some() => "No sound output".into(),
+            _ if output::muted() => "Resting: this Mac is muted".into(),
             s if s.no_sensor.is_some() => "No motion sensor: all strikes equal".into(),
             s if s.device_delay > 60.0 => format!("This output lags by about {:.0} ms", s.device_delay),
             _ => "Louder and brighter the harder you type".into(),

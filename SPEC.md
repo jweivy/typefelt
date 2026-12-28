@@ -8,7 +8,7 @@ A menu bar app for Julian's MacBook that plays mechanical keyboard sounds as he 
 2. Every key press and release makes a sound, in any app. Held keys do not repeat. Space, Return, Delete, Tab, Shift and the other modifiers sound different from letters. Each hit varies slightly and sits left or right according to where the key is.
 3. A light tap sounds quiet and dull, a hard strike loud and bright, measured by the motion sensor. If the sensor is missing, the menu says so and every key plays at the same strength.
 4. Nothing about which keys were pressed is logged, stored or sent. There is no network code.
-5. When he stops typing, the sensor and the audio device are released and the process uses no CPU.
+5. When he stops typing for 10 seconds, or while the Mac is muted, the sensor and the sound output are off and the process uses no CPU.
 6. It asks for one permission, Input Monitoring, and only after he clicks the button for it.
 
 ## Targets, set before measuring
@@ -86,6 +86,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 - Raw Core Audio callback, 128 frames (2.67 ms), 24 voices, a lock-free queue, no allocation and no waiting in the callback. 64 frames would save 2 ms and cost coreaudiod about 2 % of a core more.
 - MX Black, Blue, Brown, Red, Topre and Crystal Purple are recordings. Each key was recorded once, so soft and hard are made with level and treble.
 - Walnut and Porcelain are synthesized in three strengths and crossfaded.
+- While the output device is muted nothing runs, and the menu says so.
 - Mechvibes packs can be imported from a folder, both format versions. The result is stored in `~/Library/Application Support/Key Thock/Packs`.
 
 ### Privacy
@@ -98,7 +99,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 ## Acceptance test
 
 1. `cargo test` passes: strike detection on synthetic accelerometer traces, mapping, mixer, pack loader, Mechvibes import, key event parsing. `cargo test --release real_sensor -- --ignored` passes on a MacBook.
-2. `./build.sh` produces a signed `build/Key Thock.app`, and `codesign --verify --strict` passes.
+2. `./build.sh` produces a signed `target/Key Thock.app`, and `codesign --verify --strict` passes.
 3. `cargo run --release --bin lab -- render packs <folder>` writes WAV files whose levels, spectra and soft-to-hard differences are checked.
 4. `--simulate` runs the shipping app on made-up key events and prints latency and strengths. CPU and memory are read from outside with `ps` and `footprint`.
 5. By hand, after Julian allows Input Monitoring: type in any app, tap softly, hit hard, hold a key, type in a password field (silent), change the output device, leave it for 20 seconds and check that Activity Monitor shows 0 % CPU.

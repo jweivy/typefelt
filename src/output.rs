@@ -23,6 +23,7 @@ const fn output(s: &[u8; 4]) -> AudioAddress {
 const DEFAULT_DEVICE: AudioAddress = global(b"dOut");
 const SERVICE_RESTARTED: AudioAddress = global(b"srst");
 const SAMPLE_RATE: AudioAddress = global(b"nsrt");
+const MUTE: AudioAddress = output(b"mute");
 
 fn get<T: Copy>(object: u32, a: AudioAddress, zero: T) -> Option<T> {
     let (mut v, mut size) = (zero, size_of::<T>() as u32);
@@ -34,6 +35,15 @@ fn get<T: Copy>(object: u32, a: AudioAddress, zero: T) -> Option<T> {
 fn set(object: u32, a: AudioAddress, v: u32) -> i32 {
     // SAFETY: passes four readable bytes.
     unsafe { AudioObjectSetPropertyData(object, &a, 0, std::ptr::null(), 4, (&raw const v).cast()) }
+}
+
+fn is_muted(device: u32) -> bool {
+    get(device, MUTE, 0u32) == Some(1)
+}
+
+/// Is the current output device muted?
+pub fn muted() -> bool {
+    get(SYSTEM, DEFAULT_DEVICE, 0u32).is_some_and(is_muted)
 }
 
 /// Timings gathered by the audio thread when `--simulate` asks for them.
@@ -66,6 +76,8 @@ pub struct Output {
     device: u32,
     proc_id: *mut c_void,
     running: bool,
+    /// The device is muted. Kept up to date by the listener.
+    muted: bool,
     listener: (AudioListener, *mut c_void),
 }
 
@@ -151,7 +163,8 @@ unsafe fn write(buffers: &mut [AudioBuffer], from: usize, left: &[f32], right: &
 }
 
 impl Output {
-    /// `changed` is called on another thread when the output device or its sample rate changes.
+    /// `changed` is called on another thread when the output device, its sample rate or its muting
+    /// changes. Call `follow_default` then.
     pub fn new(hits: Receiver, volume: Arc<AtomicU32>, changed: AudioListener, ctx: *mut c_void) -> Self {
         // Never keep the Mac awake for this.
         set(SYSTEM, global(b"slep"), 1);
@@ -168,6 +181,7 @@ impl Output {
             device: 0,
             proc_id: std::ptr::null_mut(),
             running: false,
+            muted: false,
             listener: (changed, ctx),
         };
         for a in [DEFAULT_DEVICE, SERVICE_RESTARTED] {
@@ -191,6 +205,14 @@ impl Output {
         // SAFETY: the lock is held inside `with`.
         let old = self.with(|s| unsafe { (*s.mixer.get()).set_pack(Some(pack)) });
         drop(old);
+    }
+
+    /// Would nobody hear anything? Cheap, because it asks macOS only after a change.
+    pub fn muted(&mut self) -> bool {
+        if self.device == 0 && self.attach().is_err() {
+            return false;
+        }
+        self.muted
     }
 
     pub fn is_running(&self) -> bool {
@@ -233,12 +255,12 @@ impl Output {
         }
     }
 
-    /// The default device changed: move over, and keep playing if we were.
+    /// The default device changed: move over, and keep playing if we were and can be heard.
     pub fn follow_default(&mut self) -> Result<(), String> {
         let was_running = self.running;
         self.stop();
         self.detach();
-        if was_running { self.start() } else { Ok(()) }
+        if was_running && !self.muted() { self.start() } else { Ok(()) }
     }
 
     fn attach(&mut self) -> Result<(), String> {
@@ -263,9 +285,11 @@ impl Output {
         if e != 0 {
             return Err(format!("the sound output refused (error {e})"));
         }
-        // SAFETY: removed in `detach`.
-        unsafe { AudioObjectAddPropertyListener(device, &SAMPLE_RATE, self.listener.0, self.listener.1) };
-        (self.device, self.proc_id) = (device, id);
+        for a in [SAMPLE_RATE, MUTE] {
+            // SAFETY: removed in `detach`.
+            unsafe { AudioObjectAddPropertyListener(device, &a, self.listener.0, self.listener.1) };
+        }
+        (self.device, self.proc_id, self.muted) = (device, id, is_muted(device));
         Ok(())
     }
 
@@ -273,7 +297,9 @@ impl Output {
         if self.device != 0 {
             // SAFETY: undoes `attach`.
             unsafe {
-                AudioObjectRemovePropertyListener(self.device, &SAMPLE_RATE, self.listener.0, self.listener.1);
+                for a in [SAMPLE_RATE, MUTE] {
+                    AudioObjectRemovePropertyListener(self.device, &a, self.listener.0, self.listener.1);
+                }
                 AudioDeviceDestroyIOProcID(self.device, self.proc_id);
             }
             self.device = 0;
@@ -341,7 +367,9 @@ mod tests {
         o.start().unwrap();
         let before = plays(&mut o, 1);
         o.follow_default().unwrap();
-        assert!(o.is_running());
+        println!("muted: {}", muted());
+        assert_eq!(o.is_running(), !muted());
+        o.start().unwrap();
         let after = plays(&mut o, 2);
         o.stop();
         o.follow_default().unwrap();

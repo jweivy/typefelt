@@ -33,3 +33,5 @@ Facts found on Julian's MacBook Pro (Mac18,1, M6, macOS 27.3.1), 28 December 202
 - A run loop timer on the main thread fires up to several ms late. For latency measurements, wake the engine from another thread instead.
 - A program started from a terminal or an agent's shell uses that program's privacy permissions. One started with `open` uses its own.
 - Zero in a timestamp field meant "not measured" to the sender and "1970" to the recorder, which gave a latency of 1.9 million ms. Check both ends when adding a special value.
+- iCloud syncs `~/Documents` and stamps every `.app` there with `com.apple.FinderInfo` within seconds to minutes. `codesign --verify --strict` then fails, and signing can fail too if the stamp comes first. A `.nosync` name or the attribute `com.apple.fileprovider.ignore#P` on a new folder did not prevent it; cargo's `target/` was the only place left alone. The app still ran with the stamp.
+- With the Mac muted, sound output still costs coreaudiod 3 to 4 % of a core. Ask the device for `mute` and rest instead.

@@ -372,6 +372,9 @@ impl Engine {
             held.t = t;
             return;
         }
+        if self.unheard() {
+            return;
+        }
         let Some(sound) = self.pack.as_ref().and_then(|p| p.sound_for(code)) else { return };
         if self.sensor_on() {
             self.collect();
@@ -385,6 +388,11 @@ impl Engine {
         self.undecided.push(Undecided { id: self.next_id, code, sound, t, strength, good });
         self.wake_sensor();
         self.decide(self.clock.now());
+    }
+
+    /// With the Mac muted there is nothing to play and so nothing to measure.
+    fn unheard(&mut self) -> bool {
+        !self.measuring && self.output.muted()
     }
 
     /// When the sensor should have delivered again.
@@ -415,7 +423,7 @@ impl Engine {
         if let Some(i) = self.undecided.iter().position(|u| u.id == held.id) {
             self.strike(i);
         }
-        if !self.shared.key_up_sounds.load(Relaxed) {
+        if !self.shared.key_up_sounds.load(Relaxed) || self.unheard() {
             return;
         }
         if let Some(sound) = self.pack.as_ref().and_then(|p| p.sound_for(code)) {
@@ -597,7 +605,7 @@ impl Engine {
     }
 
     fn preview(&mut self) {
-        let Some(p) = self.pack.clone() else { return };
+        let Some(p) = self.pack.clone().filter(|_| !self.unheard()) else { return };
         for (code, strength) in [(38, 0.2), (3, 0.5), (49, 0.85)] {
             let Some(sound) = p.sound_for(code) else { continue };
             let x = keys::key(code).x;

@@ -6,11 +6,11 @@ Menu bar app in Rust: mechanical keyboard sounds while Julian types, with the st
 
 Cargo is at `~/.cargo/bin/cargo` and may not be in PATH.
 
-- `./build.sh`: builds and signs `build/Key Thock.app`. Installs nothing.
+- `./build.sh`: builds and signs `target/Key Thock.app`. Installs nothing.
 - `cargo test`: all unit tests. No sound, no permission needed.
-- `cargo test --release real_sensor -- --ignored --nocapture`: reads the real accelerometer for 1.6 s and prints only counts. Also `what_waiting_buys` (the timing study) and `render_cost`.
-- `open -W -n --stdout /tmp/kt.txt "build/Key Thock.app" --args --simulate 10 30`: 10 made-up keys per second for 30 s through the real app, silent. Prints CPU, latency and measured strengths.
-- `open "build/Key Thock.app" --args --show-menu`: opens the menu for three seconds, for screenshots.
+- `cargo test --release real_sensor -- --ignored --nocapture`: reads the real accelerometer for 1.6 s and prints only counts. Also `real_output` (starts the sound output silently and detaches it), `what_waiting_buys` (the timing study) and `render_cost`.
+- `open -W -n --stdout /tmp/kt.txt "target/Key Thock.app" --args --simulate 10 30`: 10 made-up keys per second for 30 s through the real app, silent. Prints CPU, latency and measured strengths.
+- `open "target/Key Thock.app" --args --show-menu`: opens the menu for three seconds, for screenshots.
 - `cargo run --release --bin lab -- render packs <folder>`: WAV files of every pack, soft to hard. `lab` also makes the packs (`lab packs <Mechvibes soundpacks/keyboard> packs`) and checks foreign ones (`lab inspect <folder>`).
 
 ## Rules
