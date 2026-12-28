@@ -10,6 +10,7 @@ Facts found on Julian's MacBook Pro (Mac18,1, M6, macOS 27.3.1), 28 December 202
 - 22-byte report: counter at 0 (u32), x, y, z at 6, 10, 14 (i32, 65536 = 1 g). Timestamps use the same clock as key events. Noise at rest about 0.0007 g.
 - Rates: 50, 100, 200, 400, 800 Hz. 1250 us is best; 1000 us gives 20 ms batches.
 - Reports come in batches of 8 every 10 ms, 0.8 to 9.6 ms old. In the very first run they came one by one within 0.4 ms. Cause unknown; no setting brings that back.
+- Quitting the app or `kill` switches the sensor off. After a force kill (`kill -9`) it keeps streaming, for nobody, until the app is used again.
 - The stream starts 3 to 10 ms after the request. The kernel queue holds 340 reports and then drops new ones, not old ones.
 - **`IOHIDDeviceScheduleWithRunLoop` with a second run loop mode silently removes the device from the first.** The engine used two modes, so no sample arrived after a key and every strike was judged on half its data. All unit tests passed; only comparing made-up strikes with measured strengths in the running app showed it.
 

@@ -17,7 +17,7 @@ Measured on 28 December 2026 on a MacBook Pro (Mac18,1, macOS 27.3.1) with the s
 
 | What | Target | Measured |
 |---|---|---|
-| Key press reaching the app to its sound reaching the output device, audio running | median 6 ms or less, p99 10 ms or less | **missed on purpose:** median 6.4 to 7.2, p99 14, max 15.4 ms. Without waiting for the sensor: 5.0, 6.4 and 6.4 ms. See "Timing" |
+| Key press reaching the app to its sound reaching the output device, audio running | median 6 ms or less, p99 10 ms or less | **missed on purpose:** median 6.4 to 7.4, p99 14, max 15.4 ms. Without waiting for the sensor: 5.0, 6.4 and 6.4 ms. See "Timing" |
 | Same, first key after an idle spell | 60 ms or less | 36 ms |
 | CPU when idle | 0.0 %, under 1 wakeup per second | 0.0 %, no wakeups in 30 s |
 | CPU at 10 keys per second, press and release sounds, sensor on | 1.5 % of one core or less | 0.6 % |
@@ -104,4 +104,4 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 4. `--simulate` runs the shipping app on made-up key events and prints latency and strengths. CPU and memory are read from outside with `ps` and `footprint`.
 5. By hand, after Julian allows Input Monitoring: type in any app, tap softly, hit hard, hold a key, type in a password field (silent), change the output device, leave it for 20 seconds and check that Activity Monitor shows 0 % CPU.
 
-1 to 4 passed on 28 December 2026. 5 is open.
+1 to 4 passed on 28 December 2026. 5 is open: no real key press has reached the app yet, because only Julian can give the permission. Also open: whether loud playback through the laptop's own speakers shakes the sensor enough to disturb the readings (the Mac was muted during the build).

@@ -27,8 +27,8 @@ const MENU_ICON: &[u8] = include_bytes!("../assets/menu.svg");
 const SETTINGS_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
 const CREDITS: &str = "MX Black, MX Blue, MX Brown, MX Red, Topre and Crystal Purple: keyboard sounds from Mechvibes \
 (https://mechvibes.com), recorded by Hai Nguyen, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). \
-Trimmed, level-matched and converted for this app.\n\nWalnut and Porcelain are synthesized.\n\n\
-Keys are never stored or sent anywhere. The app has no network code.";
+Trimmed, leveled and converted for this app.\n\nWalnut and Porcelain are synthesized.\n\n\
+Your keys are never stored or sent.";
 
 /// For looking at the app and measuring it.
 #[derive(Clone, Copy, Default)]

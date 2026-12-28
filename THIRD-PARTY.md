@@ -26,6 +26,7 @@ Walnut and Porcelain are synthesized by `src/bin/lab/synth.rs` in this project. 
 | objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| Rust standard library | 1.101.0 | MIT OR Apache-2.0 |
 
 The way to start the motion sensor without root was learned from
 https://github.com/JabrailShahbazov/macbook-motion (MIT OR Apache-2.0) and
