@@ -85,7 +85,7 @@ impl Pack {
         let file = File::open(path).map_err(|e| e.to_string())?;
         let len = file.metadata().map_err(|e| e.to_string())?.len() as usize;
         if !(INDEX..=64 << 20).contains(&len) {
-            return Err("not a Key Thock pack (wrong size)".into());
+            return Err("not a Soft Keys pack (wrong size)".into());
         }
         // PROT_READ = 1, MAP_PRIVATE = 2. SAFETY: a plain read-only mapping of an open file.
         let at = unsafe { mmap(std::ptr::null_mut(), len, 1, 2, file.as_raw_fd(), 0) };
@@ -118,7 +118,7 @@ impl Pack {
     fn check(bytes: Bytes) -> Result<Pack, String> {
         let b = bytes.get();
         if b.len() < INDEX || &b[..4] != MAGIC {
-            return Err("not a Key Thock pack".into());
+            return Err("not a Soft Keys pack".into());
         }
         let (sounds, layers, rate) = (b[4], b[5], u32_at(b, 8));
         if sounds == 0 || sounds > 128 || !(1..=4).contains(&layers) || !(8_000..=192_000).contains(&rate) {

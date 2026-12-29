@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds and signs "target.nosync/app.noindex/Key Thock.app", a place that neither iCloud nor Spotlight
+# Builds and signs "target.nosync/app.noindex/Soft Keys.app", a place that neither iCloud nor Spotlight
 # looks at. `./build.sh install` puts it into /Applications instead, as the only copy, and opens it.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,10 +9,10 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 "$CARGO" build --release --bin key-thock
 
 # Put together and signed elsewhere: iCloud puts attributes on apps in ~/Documents, which can make signing fail.
-OUT="target.nosync/app.noindex/Key Thock.app"
+OUT="target.nosync/app.noindex/Soft Keys.app"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-APP="$WORK/Key Thock.app"
+APP="$WORK/Soft Keys.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target.nosync/release/key-thock "$APP/Contents/MacOS/key-thock"
 cp -R packs "$APP/Contents/Resources/Packs"
@@ -24,8 +24,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Key Thock</string>
-    <key>CFBundleDisplayName</key><string>Key Thock</string>
+    <key>CFBundleName</key><string>Soft Keys</string>
+    <key>CFBundleDisplayName</key><string>Soft Keys</string>
     <key>CFBundleIdentifier</key><string>com.julianwei.keythock</string>
     <key>CFBundleExecutable</key><string>key-thock</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -53,10 +53,12 @@ if [ "${1:-}" = "install" ]; then
     # One copy only: replace the installed app and remove the built one.
     osascript -e 'tell application id "com.julianwei.keythock" to quit' >/dev/null 2>&1 || true
     sleep 2
+    rm -rf "/Applications/Soft Keys.app"
+    # Its name until 29 December 2026.
     rm -rf "/Applications/Key Thock.app"
-    ditto --noextattr --norsrc "$OUT" "/Applications/Key Thock.app"
-    codesign --verify --strict "/Applications/Key Thock.app"
+    ditto --noextattr --norsrc "$OUT" "/Applications/Soft Keys.app"
+    codesign --verify --strict "/Applications/Soft Keys.app"
     rm -rf "$OUT"
-    open "/Applications/Key Thock.app"
-    echo "Installed /Applications/Key Thock.app"
+    open "/Applications/Soft Keys.app"
+    echo "Installed /Applications/Soft Keys.app"
 fi

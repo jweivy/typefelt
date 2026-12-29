@@ -186,7 +186,7 @@ define_class!(
         #[unsafe(method(login:))]
         fn login(&self, _: &AnyObject) {
             if let Err(why) = set_opens_at_login(!opens_at_login()) {
-                self.complain("Key Thock could not change its login setting", &why);
+                self.complain("Soft Keys could not change its login setting", &why);
             }
         }
 
@@ -388,7 +388,7 @@ impl Delegate {
             icon.setTemplate(true);
             icon.setSize(NSSize::new(18.0, 18.0));
             b.setImage(Some(&icon));
-            describe(&b, "Key Thock");
+            describe(&b, "Soft Keys");
         }
         // Empty until it is opened for the first time: its sliders and labels would cost 3 MB.
         let menu = NSMenu::new(mtm);
@@ -420,7 +420,7 @@ impl Delegate {
         let sensitivity = f32::from_bits(shared.sensitivity.load(Relaxed));
 
         // Header: name and what is going on.
-        let name = label("Key Thock", 13.0, &NSColor::labelColor(), mtm);
+        let name = label("Soft Keys", 13.0, &NSColor::labelColor(), mtm);
         name.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
         name.setFrame(frame(LEFT - 2.0, 22.0, WIDTH - LEFT - RIGHT, 17.0));
         let status = label("", 11.0, &NSColor::secondaryLabelColor(), mtm);
@@ -454,7 +454,7 @@ impl Delegate {
         let show = self.command("Show Imported Packs in Finder", sel!(showImported:), "");
         show.setAlternate(true);
         show.setKeyEquivalentModifierMask(NSEventModifierFlags::Option);
-        let quit = self.command("Quit Key Thock", sel!(terminate:), "q");
+        let quit = self.command("Quit Soft Keys", sel!(terminate:), "q");
         // SAFETY: `terminate:` belongs to the application object.
         unsafe { quit.setTarget(Some(&NSApplication::sharedApplication(mtm))) };
 
@@ -480,7 +480,7 @@ impl Delegate {
             &show,
             &parts.login,
             &NSMenuItem::separatorItem(mtm),
-            &self.command("About Key Thock", sel!(about:), ""),
+            &self.command("About Soft Keys", sel!(about:), ""),
             &quit,
         ] {
             menu.addItem(i);

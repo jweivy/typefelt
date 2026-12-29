@@ -1,6 +1,6 @@
 use key_thock::ui::{self, Options};
 
-const HELP: &str = "Key Thock: open the app without arguments.
+const HELP: &str = "Soft Keys: open the app without arguments.
   --simulate <keys per second> <seconds>   measure latency and CPU with made-up keys, silently
   --show-menu                              open the menu for three seconds after starting";
 

@@ -1,4 +1,4 @@
-# What Key Thock contains from others
+# What Soft Keys contains from others
 
 ## Sounds
 

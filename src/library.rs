@@ -21,7 +21,7 @@ fn built_in() -> PathBuf {
 }
 
 pub fn imported_folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Key Thock/Packs")
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Soft Keys/Packs")
 }
 
 fn list_folder(folder: &Path, imported: bool) -> Vec<Entry> {
