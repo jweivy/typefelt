@@ -7,7 +7,6 @@
 //! Two run loop modes decide what may wake it. NORMAL: keys and orders from the menu. SETTLING: those
 //! and the sensor, for the few hundredths of a second in which a strike is still being measured.
 
-use crate::body;
 use crate::keys;
 use crate::mixer::{self, Hit, Sender};
 use crate::output::{Output, Timings};
@@ -54,7 +53,7 @@ pub enum Order {
 #[derive(Default)]
 pub struct Shared {
     pub volume: Arc<AtomicU32>,
-    pub body: Arc<AtomicU32>,
+    pub damping: Arc<AtomicU32>,
     pub sensitivity: AtomicU32,
     pub key_up_sounds: AtomicBool,
     /// Strength of the latest strike, and how many there have been, for the menu's meter.
@@ -241,7 +240,7 @@ impl Engine {
         // SAFETY: a constant string from CoreFoundation.
         let normal = unsafe { kCFRunLoopDefaultMode };
         let e = Engine {
-            output: Output::new(rx, shared.volume.clone(), shared.body.clone(), device_changed, (&raw const *bell).cast_mut().cast()),
+            output: Output::new(rx, shared.volume.clone(), shared.damping.clone(), device_changed, (&raw const *bell).cast_mut().cast()),
             shared,
             bell,
             clock,
@@ -439,12 +438,14 @@ impl Engine {
         if !self.output.is_running() && self.clock.now() < self.retry_sound {
             return;
         }
-        // No two hits are quite alike: 1.2 % in pitch, 0.7 dB in level.
-        let (pitch, level) = (1.0 + 0.012 * self.vary(), 1.0 + 0.08 * self.vary());
+        // No two hits are quite alike: 1.2 % in pitch, 0.7 dB in level, 2 dB in the highs.
+        let (pitch, colour) = (1.0 + 0.012 * self.vary(), 1.0 + 0.25 * self.vary());
+        // The recorded releases are fainter than on a real board, where the key coming up is half the rhythm.
+        let level = if release { 1.6 } else { 1.0 } * (1.0 + 0.08 * self.vary());
         // The queue holds clock ticks because that is what the audio thread compares with. Releases never
         // wait, so counting them would flatter the result.
         let at = if self.measuring && !release { self.ticks_of(at) } else { 0 };
-        self.hits.send(Hit::Start { id, sound, release, size: body::size(key.group), strength, pan: key.x * 2.0 - 1.0, pitch, level, at });
+        self.hits.send(Hit::Start { id, sound, release, strength, pan: key.x * 2.0 - 1.0, pitch, level, colour, at });
         if !self.output.is_running() {
             let r = self.output.start();
             self.report_sound(r);

@@ -1,7 +1,6 @@
 //! Key Thock. See SPEC.md for what it does and AGENTS.md for where things are.
 
 // Used by the app and by `lab`, the tool that makes the sound packs.
-pub mod body;
 pub mod decode;
 pub mod keys;
 pub mod mechvibes;
@@ -18,3 +17,4 @@ mod simulate;
 mod strike;
 mod sys;
 mod tap;
+pub mod voicing;

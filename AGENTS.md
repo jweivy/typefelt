@@ -30,7 +30,7 @@ Cargo is at `~/.cargo/bin/cargo` and may not be in PATH.
 |---|---|
 | `src/engine.rs` | The input thread: hears keys, reads the sensor, decides when and how to play. Start here |
 | `src/strike.rs` | Accelerometer samples to strength, pure arithmetic |
-| `src/body.rs` | Keycap and case, modeled, added to every pack by the Body slider |
+| `src/voicing.rs` | Equalizer curve per pack, applied by the Damping slider |
 | `src/mixer.rs`, `src/output.rs` | Voices and limiter; Core Audio device and callback |
 | `src/sensor.rs`, `src/tap.rs`, `src/sys.rs` | Accelerometer, keyboard events, hand-written C declarations |
 | `src/pack.rs`, `src/library.rs` | The `.ktpack` file format; which packs exist |

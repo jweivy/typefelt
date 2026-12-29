@@ -67,7 +67,7 @@ struct Shared {
     stereo: UnsafeCell<[u32; 2]>,
     timings: UnsafeCell<Option<Timings>>,
     volume: Arc<AtomicU32>,
-    body: Arc<AtomicU32>,
+    damping: Arc<AtomicU32>,
 }
 
 pub struct Output {
@@ -104,7 +104,7 @@ extern "C" fn callback(
         let buffers = std::slice::from_raw_parts_mut((*out).buffers.as_mut_ptr(), (*out).count as usize);
         let frames = buffers.iter().find(|b| b.channels > 0).map_or(0, |b| (b.bytes / 4 / b.channels) as usize);
         let volume = f32::from_bits(s.volume.load(Relaxed));
-        mixer.body = f32::from_bits(s.body.load(Relaxed)).clamp(0.0, 1.0);
+        mixer.damping = f32::from_bits(s.damping.load(Relaxed)).clamp(0.0, 1.0);
         let (mut done, mut sounding) = (0, false);
         while done < frames {
             let n = (frames - done).min(MOST_FRAMES);
@@ -167,7 +167,7 @@ unsafe fn write(buffers: &mut [AudioBuffer], from: usize, left: &[f32], right: &
 impl Output {
     /// `changed` is called on another thread when the output device, its sample rate or its muting
     /// changes. Call `follow_default` then.
-    pub fn new(hits: Receiver, volume: Arc<AtomicU32>, body: Arc<AtomicU32>, changed: AudioListener, ctx: *mut c_void) -> Self {
+    pub fn new(hits: Receiver, volume: Arc<AtomicU32>, damping: Arc<AtomicU32>, changed: AudioListener, ctx: *mut c_void) -> Self {
         // Never keep the Mac awake for this.
         set(SYSTEM, global(b"slep"), 1);
         let o = Output {
@@ -179,7 +179,7 @@ impl Output {
                 stereo: UnsafeCell::new([0, 1]),
                 timings: UnsafeCell::new(None),
                 volume,
-                body,
+                damping,
             })),
             device: 0,
             proc_id: std::ptr::null_mut(),
@@ -210,7 +210,7 @@ impl Output {
         drop(old);
     }
 
-    /// Would nobody hear anything? Cheap, because it asks macOS only after a change.
+    /// Would nodamping hear anything? Cheap, because it asks macOS only after a change.
     pub fn muted(&mut self) -> bool {
         if self.device == 0 && self.attach().is_err() {
             return false;
@@ -361,7 +361,7 @@ mod tests {
         o.set_pack(Arc::new(Pack::from_vec(crate::pack::tests::sample(1)).unwrap()));
         let mut plays = |o: &mut Output, id: u32| {
             o.measure(true);
-            tx.send(crate::mixer::Hit::Start { id, sound: 0, release: false, size: 0, strength: 0.5, pan: 0.0, pitch: 1.0, level: 1.0, at: ticks() });
+            tx.send(crate::mixer::Hit::Start { id, sound: 0, release: false, strength: 0.5, pan: 0.0, pitch: 1.0, level: 1.0, colour: 1.0, at: ticks() });
             std::thread::sleep(std::time::Duration::from_millis(120));
             let t = o.measure(false).unwrap();
             println!("{} callbacks, key to device {:?} us", t.calls, t.to_device);

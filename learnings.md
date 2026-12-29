@@ -36,3 +36,9 @@ Facts found on Julian's MacBook Pro (Mac18,1, M6, macOS 27.3.1), 28 December 202
 - Zero in a timestamp field meant "not measured" to the sender and "1970" to the recorder, which gave a latency of 1.9 million ms. Check both ends when adding a special value.
 - iCloud syncs `~/Documents` and stamps every `.app` there with `com.apple.FinderInfo` within seconds to minutes. `codesign --verify --strict` then fails, and signing can fail too if the stamp comes first. A `.nosync` name or the attribute `com.apple.fileprovider.ignore#P` on a new folder did not prevent it; cargo's `target/` was the only place left alone. The app still ran with the stamp.
 - With the Mac muted, sound output still costs coreaudiod 3 to 4 % of a core. Ask the device for `mute` and rest instead.
+
+## Tone (29 December 2026)
+
+- Adding synthetic resonances to a recording sounds like a drum, whatever the spectrum plot says. Reshaping the real recording sounds real.
+- Levels and spectra cannot tell good from bad. Listen blind: put a real board among the candidates and ask both models to rank them. `gpt-6.3-astra` in Codex hears files through its `audio()` tool (say so in the prompt; `-i` did not work for audio). Gemini in `agy` hears only the sound track of a local video, not a WAV and not a YouTube link.
+- A boost of 7 dB around 500 Hz made MX Red "plonk".

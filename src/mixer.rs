@@ -1,8 +1,8 @@
 //! Turns key hits into audio. `Mixer::render` runs on Core Audio's real-time thread: it never
 //! allocates, locks, or calls the system. Hits reach it through a fixed-size queue.
 
-use crate::body::{self, Landing};
 use crate::pack::{Pack, Span};
+use crate::voicing::{Shaper, Voicing};
 use std::cell::UnsafeCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::*};
@@ -11,8 +11,8 @@ pub const VOICES: usize = 24;
 const QUEUE: usize = 64;
 /// Strength corrections glide over this many frames (2 ms at 48 kHz) so they cannot click.
 const GLIDE: u32 = 96;
-/// Level of the keycap and case with the Body slider at the far right.
-const HEAVIEST: f32 = 1.5;
+/// The shaper rings on for less than this after the last sound.
+const RING: f32 = 0.06;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Hit {
@@ -21,8 +21,6 @@ pub enum Hit {
         id: u32,
         sound: u8,
         release: bool,
-        /// Size of the keycap, from `body::size`.
-        size: u8,
         /// 0 is the lightest touch, 1 a slam.
         strength: f32,
         /// -1 left, 1 right.
@@ -30,6 +28,8 @@ pub enum Hit {
         /// Playback speed and level, each varying slightly around 1.
         pitch: f32,
         level: f32,
+        /// Level of the highs, varying slightly around 1.
+        colour: f32,
         /// When the key event happened (host ticks). Only used to measure latency.
         at: u64,
     },
@@ -95,34 +95,22 @@ struct Tone {
     treble: f32,
     /// Position between recorded layers, 0 to layers - 1.
     layer: f32,
-    /// Level of the keycap and case, and how hard they were hit. Quieter strikes keep more of it than of
-    /// the switch: weight is what makes ordinary typing pleasant.
-    body: f32,
-    hard: f32,
 }
 
 impl Tone {
     fn of(strength: f32, layers: u8) -> Tone {
         let v = strength.clamp(0.0, 1.0);
         let gain = db(-20.0 + 24.0 * v - 4.0 * v * v);
-        let body = db(-14.0 + 18.0 * v - 4.0 * v * v);
         if layers > 1 {
             // The layers already carry the change of colour.
-            return Tone { gain, treble: 1.0, layer: v * (layers - 1) as f32, body, hard: v };
+            return Tone { gain, treble: 1.0, layer: v * (layers - 1) as f32 };
         }
         let treble = if v < 0.5 { db(-8.0 * (1.0 - 2.0 * v)) } else { db(4.5 * (2.0 * v - 1.0)) };
-        Tone { gain, treble, layer: 0.0, body, hard: v }
+        Tone { gain, treble, layer: 0.0 }
     }
 
     fn towards(self, to: Tone, frames: f32) -> Tone {
-        let per = |from: f32, to: f32| (to - from) / frames;
-        Tone {
-            gain: per(self.gain, to.gain),
-            treble: per(self.treble, to.treble),
-            layer: per(self.layer, to.layer),
-            body: per(self.body, to.body),
-            hard: per(self.hard, to.hard),
-        }
+        Tone { gain: (to.gain - self.gain) / frames, treble: (to.treble - self.treble) / frames, layer: (to.layer - self.layer) / frames }
     }
 }
 
@@ -148,17 +136,7 @@ struct Voice {
     left: f32,
     right: f32,
     low: f32,
-    /// The keycap and case: which, where in it, and how fast.
-    size: u8,
-    at: f32,
-    pace: f32,
-}
-
-/// How much keycap and case to mix in, moving over one buffer.
-#[derive(Clone, Copy)]
-struct Weight {
-    now: f32,
-    slope: f32,
+    colour: f32,
 }
 
 pub struct Mixer {
@@ -168,10 +146,12 @@ pub struct Mixer {
     rate: f32,
     volume: f32,
     split: f32,
-    landings: [Landing; 3],
-    /// From the Body slider: 0 is the switch alone, 1 the heaviest keyboard.
-    pub body: f32,
-    weight: f32,
+    /// From the Damping slider: 0 is the recording as it is, 1 a creamy keyboard.
+    pub damping: f32,
+    voicing: Voicing,
+    shaper: Shaper,
+    /// Frames for which the shaper may still ring.
+    ringing: usize,
     /// Event times of the sounds started by the last `render`, for latency measurement.
     pub started: [u64; 8],
     pub started_count: usize,
@@ -179,16 +159,13 @@ pub struct Mixer {
 
 impl Mixer {
     pub fn new(hits: Receiver, rate: f32) -> Self {
-        let mut m = Self { hits, pack: None, voices: [Voice::default(); VOICES], rate, volume: 0.0, split: 0.0, landings: body::build(rate), body: 0.0, weight: 0.0, started: [0; 8], started_count: 0 };
+        let mut m = Self { hits, pack: None, voices: [Voice::default(); VOICES], rate, volume: 0.0, split: 0.0, damping: 0.0, voicing: Voicing::default(), shaper: Shaper::default(), ringing: 0, started: [0; 8], started_count: 0 };
         m.set_rate(rate);
         m
     }
 
     /// The caller must keep `render` from running during these two.
     pub fn set_rate(&mut self, rate: f32) {
-        if self.rate != rate {
-            self.landings = body::build(rate);
-        }
         self.rate = rate;
         self.split = 1.0 - (-2.0 * std::f32::consts::PI * 1400.0 / rate).exp();
         self.silence();
@@ -197,11 +174,14 @@ impl Mixer {
     /// Returns the previous pack, so that it can be freed elsewhere.
     pub fn set_pack(&mut self, pack: Option<Arc<Pack>>) -> Option<Arc<Pack>> {
         self.silence();
+        self.voicing = pack.as_ref().map_or(Voicing::default(), |p| Voicing::of(&p.name));
         std::mem::replace(&mut self.pack, pack)
     }
 
     fn silence(&mut self) {
         self.voices = [Voice::default(); VOICES];
+        self.shaper.forget();
+        self.ringing = 0;
     }
 
     /// Drop hits that were queued while nothing was playing them.
@@ -219,22 +199,33 @@ impl Mixer {
         if self.voices.iter().all(|v| !v.on) {
             // Nothing is sounding, so the level can jump. Gliding here would soften the next attack.
             self.volume = goal;
-            self.weight = self.body;
         }
         while let Some(hit) = self.hits.next() {
             self.take(hit);
         }
         let Some(pack) = &self.pack else { return false };
         let pcm = pack.pcm();
-        let weight = Weight { now: self.weight, slope: (self.body - self.weight) / left.len().max(1) as f32 };
-        self.weight = self.body;
         let mut any = false;
         for v in self.voices.iter_mut().filter(|v| v.on) {
             any = true;
-            v.play(pack, pcm, self.split, &self.landings[v.size as usize], weight, left, right);
+            v.play(pack, pcm, self.split, left, right);
         }
-        if !any {
+        self.shaper.set(self.voicing, self.damping, self.rate);
+        if self.shaper.is_flat() {
+            self.ringing = 0;
+        } else if any {
+            self.ringing = (RING * self.rate) as usize;
+        }
+        if !any && self.ringing == 0 {
             return false;
+        }
+        if !self.shaper.is_flat() {
+            self.shaper.run(left, 0);
+            self.shaper.run(right, 1);
+            self.ringing = self.ringing.saturating_sub(left.len());
+            if self.ringing == 0 {
+                self.shaper.forget();
+            }
         }
         // Smoothed so that dragging the slider does not crackle.
         let slope = (goal - self.volume) / left.len().max(1) as f32;
@@ -250,7 +241,7 @@ impl Mixer {
     fn take(&mut self, hit: Hit) {
         let Some(pack) = &self.pack else { return };
         match hit {
-            Hit::Start { id, sound, release, size, strength, pan, pitch, level, at } => {
+            Hit::Start { id, sound, release, strength, pan, pitch, level, colour, at } => {
                 let slot = match self.voices.iter().position(|v| !v.on) {
                     Some(i) => i,
                     // All busy: reuse the one furthest through its sound, which is the quietest.
@@ -272,9 +263,7 @@ impl Mixer {
                     target: tone,
                     left: angle.cos() * level,
                     right: angle.sin() * level,
-                    size: size.min(2),
-                    // Each key sits elsewhere on the plate, so each lands on a slightly different note.
-                    pace: pitch.clamp(0.5, 2.0) * (1.0 + 0.012 * ((sound as u32 * 5 % 7) as f32 - 3.0)),
+                    colour,
                     ..Voice::default()
                 };
                 if self.started_count < self.started.len() {
@@ -294,10 +283,7 @@ impl Mixer {
 }
 
 impl Voice {
-    #[allow(clippy::too_many_arguments)]
-    fn play(&mut self, pack: &Pack, pcm: &[i16], split: f32, landing: &Landing, mut weight: Weight, left: &mut [f32], right: &mut [f32]) {
-        let (soft, hard) = if self.release { (&landing.up, &landing.up) } else { (&landing.soft, &landing.hard) };
-        let body_end = soft.len().max(hard.len()) as f32;
+    fn play(&mut self, pack: &Pack, pcm: &[i16], split: f32, left: &mut [f32], right: &mut [f32]) {
         let get = |s: Span| &pcm[s.start as usize..(s.start + s.len) as usize];
         let layers = if self.release { 1 } else { pack.layers };
         // The two layers either side of the current strength. A glide may cross into another pair, so
@@ -326,22 +312,12 @@ impl Voice {
                 let s = cubic(self.hist, self.frac);
                 self.frac += self.step;
                 self.low += split * (s - self.low);
-                // On a damped case the switch itself is duller and stands back a little.
-                let w = weight.now;
-                let mut s = (self.low + (s - self.low) * self.tone.treble * (1.0 - 0.5 * w)) * self.tone.gain * (1.0 - 0.25 * w);
-                if w > 0.0 && self.at < body_end {
-                    let (a, b) = (between(soft, self.at), between(hard, self.at));
-                    s += (a + (b - a) * self.tone.hard) * self.tone.body * w * HEAVIEST;
-                }
-                self.at += self.pace;
-                weight.now += weight.slope;
+                let s = (self.low + (s - self.low) * self.tone.treble * self.colour) * self.tone.gain;
                 *l += s * self.left;
                 *r += s * self.right;
                 self.tone.gain += self.slope.gain;
                 self.tone.treble += self.slope.treble;
                 self.tone.layer += self.slope.layer;
-                self.tone.body += self.slope.body;
-                self.tone.hard += self.slope.hard;
             }
             done += n;
             if self.glide > 0 {
@@ -351,20 +327,12 @@ impl Voice {
                     self.slope = Tone::default();
                 }
             }
-            if self.next >= end && (self.at >= body_end || weight.now <= 0.0) {
+            if self.next >= end {
                 self.on = false;
                 return;
             }
         }
     }
-}
-
-/// Straight line between two frames. Enough for a sound with so little treble.
-fn between(x: &[f32], at: f32) -> f32 {
-    let i = at as usize;
-    let get = |i: usize| x.get(i).copied().unwrap_or(0.0);
-    let (a, b) = (get(i), get(i + 1));
-    a + (b - a) * (at - i as f32)
 }
 
 /// Catmull-Rom interpolation between the middle two of four frames.
@@ -388,7 +356,7 @@ mod tests {
     use crate::pack::{Sound, tests::sample, write};
 
     fn start(id: u32, sound: u8, strength: f32) -> Hit {
-        Hit::Start { id, sound, release: false, size: 0, strength, pan: 0.0, pitch: 1.0, level: 1.0, at: id as u64 }
+        Hit::Start { id, sound, release: false, strength, pan: 0.0, pitch: 1.0, level: 1.0, colour: 1.0, at: id as u64 }
     }
 
     fn mixer(pack: Vec<u8>) -> (Sender, Mixer) {
@@ -513,7 +481,7 @@ mod tests {
     #[test]
     fn adjust_for_an_unknown_or_released_key_is_ignored() {
         let (mut tx, mut m) = mixer(sample(1));
-        tx.send(Hit::Start { id: 3, sound: 0, release: true, size: 0, strength: 0.5, pan: 0.0, pitch: 1.0, level: 1.0, at: 0 });
+        tx.send(Hit::Start { id: 3, sound: 0, release: true, strength: 0.5, pan: 0.0, pitch: 1.0, level: 1.0, colour: 1.0, at: 0 });
         tx.send(Hit::Adjust { id: 3, strength: 1.0 });
         tx.send(Hit::Adjust { id: 77, strength: 1.0 });
         let (l, _) = run(&mut m, 64);
@@ -548,31 +516,21 @@ mod tests {
     }
 
     #[test]
-    fn body_adds_weight_and_follows_corrections() {
-        let low = |body: f32, first: f32, then: Option<f32>| {
-            let (mut tx, mut m) = mixer(burst(1));
-            m.body = body;
-            tx.send(start(1, 0, first));
-            let mut all = run(&mut m, 128).0;
-            if let Some(strength) = then {
-                tx.send(Hit::Adjust { id: 1, strength });
-            }
-            all.extend(run(&mut m, 9600).0);
-            assert!(!m.voices.iter().any(|v| v.on), "ends");
-            assert!(all.windows(2).all(|w| (w[1] - w[0]).abs() < 0.5));
-            let mut y = 0.0;
-            all.iter().map(|x| { y += 0.06 * (x - y); y * y }).sum::<f32>()
-        };
-        assert!(low(0.6, 0.5, None) > 2.0 * low(0.0, 0.5, None));
-        let (right, fixed, wrong) = (low(0.6, 0.8, None), low(0.6, 0.3, Some(0.8)), low(0.6, 0.3, None));
-        // Within 3 dB, although the first 2.7 ms were played at the wrong strength.
-        assert!((fixed / right).log10().abs() < 0.3 && right > 2.0 * wrong, "{right} {fixed} {wrong}");
+    fn damping_shapes_the_sound_and_then_goes_quiet() {
+        let (mut tx, mut m) = mixer(burst(1));
+        m.damping = 1.0;
+        tx.send(start(1, 0, 0.6));
+        let (l, _) = run(&mut m, 9600);
+        assert!(peak(&l) > 0.03);
+        assert!(l[7000..].iter().all(|&x| x == 0.0));
+        let (mut a, mut b) = ([0.0; 64], [0.0; 64]);
+        assert!(!m.render(&mut a, &mut b, 1.0));
     }
 
     #[test]
     fn pan_follows_the_keyboard() {
         let (mut tx, mut m) = mixer(burst(1));
-        tx.send(Hit::Start { id: 1, sound: 0, release: false, size: 0, strength: 0.6, pan: -1.0, pitch: 1.0, level: 1.0, at: 0 });
+        tx.send(Hit::Start { id: 1, sound: 0, release: false, strength: 0.6, pan: -1.0, pitch: 1.0, level: 1.0, colour: 1.0, at: 0 });
         let (l, r) = run(&mut m, 4096);
         assert!(peak(&l) > 1.5 * peak(&r) && peak(&r) > 0.0, "{} {}", peak(&l), peak(&r));
     }
@@ -604,10 +562,11 @@ mod tests {
     #[test]
     #[ignore]
     fn render_cost() {
-        for name in ["mx-black", "walnut"] {
+        for name in ["mx-black", "topre"] {
             let pack = Pack::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("packs/{name}.ktpack"))).unwrap();
             let (mut tx, rx) = channel();
             let mut m = Mixer::new(rx, 44_100.0);
+            m.damping = 1.0;
             m.set_pack(Some(Arc::new(pack)));
             let (mut l, mut r, mut took) = ([0.0; 128], [0.0; 128], vec![]);
             for round in 0..1500u32 {

@@ -4,7 +4,7 @@ A menu bar app for Julian's MacBook that plays mechanical keyboard sounds as he 
 
 ## What done looks like
 
-1. A menu bar item turns the sounds on and off and sets the sound pack, volume, body and sensitivity. No Dock icon, no window at launch.
+1. A menu bar item turns the sounds on and off and sets the sound pack, volume, damping and sensitivity. No Dock icon, no window at launch.
 2. Every key press and release makes a sound, in any app. Held keys do not repeat. Space, Return, Delete, Tab, Shift and the other modifiers sound different from letters. Each hit varies slightly and sits left or right according to where the key is.
 3. A light tap sounds quiet and dull, a hard strike loud and bright, measured by the motion sensor. If the sensor is missing, the menu says so and every key plays at the same strength.
 4. Nothing about which keys were pressed is logged, stored or sent. There is no network code.
@@ -31,16 +31,16 @@ Measured on 28 December 2026 on a MacBook Pro (Mac18,1, macOS 27.3.1) with the s
 
 How it was measured: latency, CPU and strengths with `--simulate 10 30`, which sends made-up key events through the shipping app, real sensor and real audio device included, at zero volume. CPU was checked from outside with `ps` and `top`, memory with `footprint`. The part before that, from the physical key through macOS to the app, is not included because measuring it needs a person typing.
 
-## Change of 29 December 2026: weight and timing
+## Change of 29 December 2026: tone and timing
 
-Julian found the clicks thin and the timing loose. The table above is from before; what changed:
+Julian found the clicks thin and the timing loose. A first attempt added modeled case resonances; he heard a drum, and so did two listening models. It was removed the same day. What is there now:
 
-- **Body.** `src/body.rs` models the keycap landing and a damped case answering, in three key sizes, and the mixer adds it to every pack. A Body slider sets how much (0.6 at first). On MX Brown the share of energy from 120 Hz to 1.2 kHz rose from 4 to 76 %.
-- **No waiting.** `PATIENCE` is 0. The body rings long enough to be corrected, so loudness is off by 0.7 dB on average on MX Black, less than the 1.2 dB that waiting 8 ms gave without it.
+- **Damping** (`src/voicing.rs`): an equalizer behind the mixer moves each recording towards the average spectrum of a well-liked damped board (energy mostly 1 to 2 kHz, little below 250 Hz, almost nothing above 5 kHz). The slider sets how much; far right is the default. Topre, MX Black and MX Brown have fitted curves, Walnut is left alone, all other packs only lose their edge. The target was measured from a YouTube typing video (1PMEzjJeJkk); none of its audio is in the app.
+- **Key-ups** play 4 dB louder, and the highs vary by up to 2 dB from hit to hit. More pitch variation than 1.2 % sounded like bubble wrap.
+- **Topre is the default pack.** Blind, among real and processed clips, GPT-6.3 Astra and Gemini 4 Hydrogen gave the app's own output 9 and 7 for realism and 9 and 8 for how satisfying it is. The drum version got 1 to 2 from Gemini. MX Red scored low with a curve that has since been removed and was not judged again; Crystal Purple scored low with Astra.
+- **No waiting.** `PATIENCE` is 0 and the strength is corrected while the sound plays. Loudness is off by 1.9 dB on average on Topre and 2.5 on MX Black (0.9 and 1.1 with 8 ms), but every key is equally prompt.
 - **64-frame buffer** instead of 128, and sound output rests after 60 s instead of 10.
-- Measured with `--simulate 10 25`: key to device median 3.2, p99 3.8 ms (before 6.4 to 7.4 and 14); callback p99 3.4 us; coreaudiod 5.4 % of a core while sounding; 24 MB with the menu opened once. App CPU 2 %, with the menu open for part of the run.
-
-Not checked by ear by an agent: only levels and spectra.
+- `--simulate 10 18`: key to device median 3.2, p99 3.8 ms (before 6.4 to 7.4 and 14); callback p99 7.7 us; app CPU 1.2 % of a core.
 
 ## Base: written from scratch
 
@@ -82,7 +82,7 @@ What waiting buys, from synthetic strikes sent through the real strike meter, mi
 | **8 ms** | 2.1 ms | 1.2 and 3.0 dB | 0.6 and 1.4 dB |
 | 12 ms | 5.5 ms | 0.4 and 1.5 dB | 0.2 and 0.6 dB |
 
-8 ms was chosen at first. Since the body was added it is 0, see the change of 29 December. To change it, edit `PATIENCE` in `src/engine.rs`.
+8 ms was chosen at first. It is 0 now, see the change of 29 December. To change it, edit `PATIENCE` in `src/engine.rs`.
 
 The first key after 60 s without typing plays at medium strength, because the sensor was off when it was struck.
 

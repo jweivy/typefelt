@@ -22,7 +22,7 @@ const WIDTH: f64 = 272.0;
 const LEFT: f64 = 30.0;
 const RIGHT: f64 = 16.0;
 
-const FIRST_PACK: &str = "mx-black";
+const FIRST_PACK: &str = "topre";
 const MENU_ICON: &[u8] = include_bytes!("../assets/menu.svg");
 const SETTINGS_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
 const CREDITS: &str = "MX Black, MX Blue, MX Brown, MX Red, Topre and Crystal Purple: keyboard sounds from Mechvibes \
@@ -145,10 +145,10 @@ define_class!(
             defaults().setFloat_forKey(sender.floatValue(), &key("volume"));
         }
 
-        #[unsafe(method(body:))]
-        fn body(&self, sender: &NSSlider) {
-            self.shared().body.store(sender.floatValue().to_bits(), Relaxed);
-            defaults().setFloat_forKey(sender.floatValue(), &key("body"));
+        #[unsafe(method(damping:))]
+        fn damping(&self, sender: &NSSlider) {
+            self.shared().damping.store(sender.floatValue().to_bits(), Relaxed);
+            defaults().setFloat_forKey(sender.floatValue(), &key("damping"));
         }
 
         #[unsafe(method(sensitivity:))]
@@ -370,16 +370,16 @@ impl Delegate {
         let (mtm, v) = (self.mtm(), self.ivars());
         let d = defaults();
         // Values used until the user changes them.
-        let (yes, volume, body, sensitivity, pack) = (NSNumber::new_bool(true), NSNumber::new_f32(0.7), NSNumber::new_f32(0.6), NSNumber::new_f32(0.5), key(FIRST_PACK));
-        let names = ["on", "keyUpSounds", "volume", "body", "sensitivity", "pack"].map(key);
-        let values: [&AnyObject; 6] = [&yes, &yes, &volume, &body, &sensitivity, &pack];
+        let (yes, volume, damping, sensitivity, pack) = (NSNumber::new_bool(true), NSNumber::new_f32(0.7), NSNumber::new_f32(1.0), NSNumber::new_f32(0.5), key(FIRST_PACK));
+        let names = ["on", "keyUpSounds", "volume", "damping", "sensitivity", "pack"].map(key);
+        let values: [&AnyObject; 6] = [&yes, &yes, &volume, &damping, &sensitivity, &pack];
         // SAFETY: plain property list values.
         unsafe { d.registerDefaults(&NSDictionary::from_slices(&names.each_ref().map(|k| &**k), &values)) };
         let shared = self.shared();
         let (volume, sensitivity) = (d.floatForKey(&key("volume")), d.floatForKey(&key("sensitivity")));
         let silent = v.options.simulate.is_some();
         shared.volume.store(if silent { 0.0 } else { volume }.to_bits(), Relaxed);
-        shared.body.store(d.floatForKey(&key("body")).to_bits(), Relaxed);
+        shared.damping.store(d.floatForKey(&key("damping")).to_bits(), Relaxed);
         shared.sensitivity.store(sensitivity.to_bits(), Relaxed);
         shared.key_up_sounds.store(d.boolForKey(&key("keyUpSounds")), Relaxed);
 
@@ -465,7 +465,7 @@ impl Delegate {
             &parts.key_ups,
             &NSMenuItem::separatorItem(mtm),
             &self.slider("Volume", "How loud the keys are", volume, sel!(volume:)),
-            &self.slider("Body", "Far left: the switch alone. Far right: a heavy keycap on a deep case.", f32::from_bits(shared.body.load(Relaxed)), sel!(body:)),
+            &self.slider("Damping", "Far left: the bare switch. Far right: soft and creamy, as on a foam-filled keyboard.", f32::from_bits(shared.damping.load(Relaxed)), sel!(damping:)),
             &self.slider(
                 "Sensitivity",
                 "Far left: every key sounds the same. Far right: small differences in force sound large.",
