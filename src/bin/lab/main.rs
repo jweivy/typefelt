@@ -1,10 +1,9 @@
 //! Developer tool. Builds the sound packs, renders audio to WAV and prints measurements.
 //! Never listens to the keyboard and never plays sound.
 
-mod synth;
-
 use key_thock::mixer::{self, Hit, Mixer};
-use key_thock::pack::{Pack, Span};
+use key_thock::pack::{self, Pack, Sound, Span};
+use key_thock::voicing::{Shaper, Voicing};
 use key_thock::{decode, keys, mechvibes, slicer};
 use std::path::Path;
 use std::sync::Arc;
@@ -103,21 +102,91 @@ fn dump(path: &Path, out: &Path) -> Result<(), String> {
     decode::write_wav(out, &[&x], decode::RATE).map_err(|e| e.to_string())
 }
 
-/// The recordings that ship with the app: folder, file name, name in the menu.
-const RECORDED: [(&str, &str, &str); 6] = [
-    ("cherrymx-black-pbt", "mx-black", "MX Black"),
-    ("cherrymx-blue-pbt", "mx-blue", "MX Blue"),
-    ("cherrymx-brown-abs", "mx-brown", "MX Brown"),
-    ("cherrymx-red-abs", "mx-red", "MX Red"),
-    ("topre-purple-hybrid-pbt", "topre", "Topre"),
-    ("eg-crystal-purple", "crystal-purple", "Crystal Purple"),
+/// Recordings that are good enough alone: folder, file name, name in the menu.
+const ALONE: [(&str, &str, &str); 2] = [("topre-purple-hybrid-pbt", "topre", "Topre"), ("cherrymx-blue-pbt", "mx-blue", "MX Blue")];
+
+/// Two recordings played as one. Most switches alone sound thin and pitched next to a real keyboard; a second
+/// one underneath hides that.
+struct Blend {
+    folders: [&'static str; 2],
+    file: &'static str,
+    name: &'static str,
+    /// Equalizer for each recording in dB, bands as in `voicing.rs`, on top of the pack's own voicing.
+    bands: [[f32; 8]; 2],
+    /// Gain of the second recording.
+    second: f32,
+}
+
+const TOPRE: &str = "topre-purple-hybrid-pbt";
+const FLAT: [f32; 8] = [0.0; 8];
+const BLENDS: [Blend; 5] = [
+    Blend { folders: ["cherrymx-black-abs", TOPRE], file: "mx-black-topre", name: "MX Black + Topre", bands: [[2.4, 3.0, 1.7, -3.2, -1.5, -8.0, -11.0, -13.0], FLAT], second: 0.518 },
+    Blend { folders: ["cherrymx-brown-pbt", "cherrymx-blue-pbt"], file: "mx-brown-mx-blue", name: "MX Brown + MX Blue", bands: [[1.0, -3.0, 0.0, 0.5, 2.2, -5.0, -8.0, -10.0], FLAT], second: 1.0 },
+    Blend { folders: ["cherrymx-red-abs", TOPRE], file: "mx-red-topre", name: "MX Red + Topre", bands: [[2.4, -0.8, 2.8, -1.6, 1.6, -7.4, -11.0, -12.8], FLAT], second: 0.981 },
+    Blend { folders: ["eg-crystal-purple", TOPRE], file: "crystal-purple-topre", name: "Crystal Purple + Topre", bands: [[2.2, -0.5, -2.0, -1.1, 3.2, -8.0, -11.0, -13.0], FLAT], second: 1.1 },
+    Blend { folders: [TOPRE, "cherrymx-blue-pbt"], file: "topre-mx-blue", name: "Topre + MX Blue", bands: [FLAT, [0.0, 0.0, 0.0, 0.0, 0.0, -6.0, -10.0, -12.0]], second: 1.284 },
 ];
 
-const CREDIT: &str = "Keyboard sounds from Mechvibes (https://mechvibes.com), recorded by Hai Nguyen, CC BY 4.0. Trimmed and level-matched.";
+const CREDIT: &str = "Keyboard sounds from Mechvibes (https://mechvibes.com), recorded by Hai Nguyen, CC BY 4.0. Trimmed, leveled, some layered.";
 
 /// Keys that keep their own recording. Twelve letters in reach of every other one, plus the odd sizes.
 const LETTERS: [u8; 26] = [14, 17, 0, 31, 34, 45, 1, 15, 4, 37, 2, 32, 8, 46, 3, 13, 5, 16, 35, 11, 9, 40, 7, 12, 38, 6];
 const OTHERS: [u8; 13] = [49, 36, 51, 48, 57, 56, 60, 59, 55, 53, 123, 126, 21];
+
+/// Which keys to keep. Prefers recordings whose attack is immediate: nothing in them can then sound late.
+fn prompt_keys(folder: &Path) -> Result<Vec<u8>, String> {
+    let all = Pack::from_vec(mechvibes::convert(folder)?.bytes)?;
+    let lag = |code: u8| {
+        let x = samples(&all, all.press(all.sound_for(code).unwrap_or(0), 0));
+        (0..x.len()).max_by(|&a, &b| x[a].abs().total_cmp(&x[b].abs())).unwrap_or(0) / 240
+    };
+    let mut letters = LETTERS;
+    letters.sort_by_key(|&c| lag(c));
+    Ok(letters[..12].iter().copied().chain(OTHERS).collect())
+}
+
+fn blend(from: &Path, b: &Blend) -> Result<Vec<u8>, String> {
+    let keep = prompt_keys(&from.join(b.folders[0]))?;
+    let part = |i: usize| Pack::from_vec(mechvibes::convert_keys(&from.join(b.folders[i]), Some(&keep), None)?.bytes);
+    let packs = [part(0)?, part(1)?];
+    // The app applies the pack's voicing to the mix, so take it out here for the parts that bring their own.
+    let own = Voicing::of(b.name).inverse();
+    let mix = |code: u8, release: bool| {
+        let mut out: Vec<f32> = vec![];
+        for (i, p) in packs.iter().enumerate() {
+            let s = p.sound_for(code).unwrap_or(0);
+            let mut x = samples(p, if release { p.release(s) } else { p.press(s, 0) });
+            if x.is_empty() {
+                continue;
+            }
+            if b.bands[i] != FLAT {
+                x.resize(x.len() + 480, 0.0);
+                for v in [Voicing::new(b.bands[i]), own] {
+                    let mut shaper = Shaper::default();
+                    shaper.set(v, 1.0, decode::RATE as f32);
+                    shaper.run(&mut x, 0);
+                }
+                let n = x.len();
+                x[n - 240..].iter_mut().enumerate().for_each(|(i, v)| *v *= 1.0 - i as f32 / 240.0);
+            }
+            out.resize(out.len().max(x.len()), 0.0);
+            out.iter_mut().zip(x).for_each(|(o, v)| *o += v * [1.0, b.second][i]);
+        }
+        out
+    };
+    let mut sounds: Vec<Sound> = keep.iter().map(|&c| Sound { press: vec![mix(c, false)], release: mix(c, true) }).collect();
+    // One gain for all: the parts were leveled key by key already.
+    let loud = median(sounds.iter().map(|s| slicer::loudness(&s.press[0], decode::RATE)).collect());
+    let top = sounds.iter().map(|s| slicer::peak(&s.press[0]).max(slicer::peak(&s.release))).fold(0.0, f32::max);
+    let gain = (mechvibes::LOUDNESS / loud).min(mechvibes::CEILING / top);
+    sounds.iter_mut().flat_map(|s| s.press.iter_mut().chain([&mut s.release])).flatten().for_each(|v| *v *= gain);
+    let mut map = [None; 128];
+    for code in 0..128u8 {
+        let same = |c: &u8| packs[0].sound_for(*c) == packs[0].sound_for(code);
+        map[code as usize] = packs[0].sound_for(code).and_then(|_| keep.iter().position(same)).map(|i| i as u8);
+    }
+    Ok(pack::write(b.name, CREDIT, decode::RATE, &sounds, &map))
+}
 
 fn packs(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
@@ -128,20 +197,12 @@ fn packs(from: &Path, to: &Path) -> Result<(), String> {
         total += bytes.len();
         std::fs::write(to.join(format!("{file}.ktpack")), bytes).map_err(|e| e.to_string())
     };
-    for (folder, file, name) in RECORDED {
-        let all = Pack::from_vec(mechvibes::convert(&from.join(folder))?.bytes)?;
-        // Prefer recordings whose attack is immediate: nothing in them can then sound late.
-        let lag = |code: u8| {
-            let x = samples(&all, all.press(all.sound_for(code).unwrap_or(0), 0));
-            (0..x.len()).max_by(|&a, &b| x[a].abs().total_cmp(&x[b].abs())).unwrap_or(0) / 240
-        };
-        let mut letters = LETTERS;
-        letters.sort_by_key(|&c| lag(c));
-        let keep: Vec<u8> = letters[..12].iter().copied().chain(OTHERS).collect();
-        save(file, mechvibes::convert_keys(&from.join(folder), Some(&keep), Some((name, CREDIT)))?.bytes)?;
+    for (folder, file, name) in ALONE {
+        let folder = from.join(folder);
+        save(file, mechvibes::convert_keys(&folder, Some(&prompt_keys(&folder)?), Some((name, CREDIT)))?.bytes)?;
     }
-    for m in &synth::MATERIALS {
-        save(&m.name.to_lowercase(), synth::build(m))?;
+    for b in &BLENDS {
+        save(b.file, blend(from, b)?)?;
     }
     println!("{total} bytes in all");
     Ok(())

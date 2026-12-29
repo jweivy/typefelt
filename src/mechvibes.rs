@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 /// Every pack is brought to this loudness (see `slicer::loudness`) at the hardest strike.
-const LOUDNESS: f32 = 0.12;
-const CEILING: f32 = 0.97;
+pub const LOUDNESS: f32 = 0.12;
+pub const CEILING: f32 = 0.97;
 
 pub struct Imported {
     pub name: String,

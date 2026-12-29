@@ -2,7 +2,7 @@
 
 ## Sounds
 
-MX Black, MX Blue, MX Brown, MX Red, Topre and Crystal Purple are made from the keyboard sound packs of
+All sound packs are made from the keyboard sound packs of
 Mechvibes, recorded by Hai Nguyen.
 
 - Credit line asked for: Keyboard sounds from Mechvibes (https://mechvibes.com)
@@ -13,8 +13,7 @@ Mechvibes, recorded by Hai Nguyen.
   a39e0b8a224cdcd7b66979fcd3fe12c76222bfe2 (25 December 2026).
 - Changed: each recording was cut into its press and its release, the lead-in was removed, levels were
   evened out, rumble below 40 Hz was filtered, and 25 of about 86 keys per pack were kept, as 48 kHz mono.
-
-Walnut and Porcelain are synthesized by `src/bin/lab/synth.rs` in this project. No recording is involved.
+  Packs with a "+" in their name are two of these recordings, equalized and mixed.
 
 ## Code
 

@@ -13,15 +13,22 @@ const HZ: [f32; BANDS] = [125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 1
 pub struct Voicing([f32; BANDS], f32);
 
 impl Voicing {
+    pub fn new(bands: [f32; BANDS]) -> Voicing {
+        Voicing(bands, 0.0)
+    }
+
+    /// Undoes this one.
+    pub fn inverse(self) -> Voicing {
+        Voicing(self.0.map(|db| -db), -self.1)
+    }
+
     pub fn of(pack: &str) -> Voicing {
-        match pack {
-            "Topre" => Voicing([1.4, 5.0, -6.4, -6.6, 4.0, -4.1, -7.5, -10.3], 4.6),
-            "MX Black" => Voicing([-0.8, -4.9, -4.6, 1.7, -5.7, -20.0, -20.0, -20.0], 14.5),
-            "MX Brown" => Voicing([5.0, -2.4, -5.7, 2.0, -7.8, -20.0, -20.0, -20.0], 16.0),
-            // Already without highs.
-            "Walnut" => Voicing::default(),
+        // The blends are made for Topre's voicing (`BLENDS` in the lab).
+        if pack == "Topre" || pack == "Topre + MX Blue" || pack.ends_with(" + Topre") {
+            Voicing([1.4, 5.0, -6.4, -6.6, 4.0, -4.1, -7.5, -10.3], 4.6)
+        } else {
             // Anything else, imported packs included: only take off the edge.
-            _ => Voicing([0.0, 0.0, 0.0, 0.0, 0.0, -6.0, -10.0, -12.0], 4.0),
+            Voicing([0.0, 0.0, 0.0, 0.0, 0.0, -6.0, -10.0, -12.0], 4.0)
         }
     }
 }
@@ -101,7 +108,7 @@ mod tests {
     #[test]
     fn takes_off_the_highs_at_every_rate_and_nothing_at_zero() {
         for rate in [44_100.0, 48_000.0, 96_000.0] {
-            for name in ["Topre", "MX Black", "MX Brown", "MX Red", "Something imported"] {
+            for name in ["Topre", "MX Black + Topre", "Something imported"] {
                 let mut s = Shaper::default();
                 s.set(Voicing::of(name), 1.0, rate);
                 assert!(response(&mut s, 2000.0, rate) > response(&mut s, 8000.0, rate) + 5.0, "{name} at {rate}");

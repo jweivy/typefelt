@@ -25,9 +25,9 @@ const RIGHT: f64 = 16.0;
 const FIRST_PACK: &str = "topre";
 const MENU_ICON: &[u8] = include_bytes!("../assets/menu.svg");
 const SETTINGS_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
-const CREDITS: &str = "MX Black, MX Blue, MX Brown, MX Red, Topre and Crystal Purple: keyboard sounds from Mechvibes \
+const CREDITS: &str = "Keyboard sounds from Mechvibes \
 (https://mechvibes.com), recorded by Hai Nguyen, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). \
-Trimmed, leveled and converted for this app.\n\nWalnut and Porcelain are synthesized.\n\n\
+Trimmed, leveled, converted and in part layered for this app.\n\n\
 Your keys are never stored or sent.";
 
 /// For looking at the app and measuring it.
@@ -579,6 +579,11 @@ impl Delegate {
         let find = |id: &str| packs.iter().find(|e| e.id == id);
         if let Some(e) = find(&chosen).or_else(|| find(FIRST_PACK)).or(packs.first()) {
             self.use_pack(e, false);
+            if e.id != chosen {
+                // The chosen pack is gone. Remember the one in use, so that the menu ticks it.
+                // SAFETY: a string is a property list value.
+                unsafe { defaults().setObject_forKey(Some(&NSString::from_str(&e.id)), &key("pack")) };
+            }
         }
     }
 

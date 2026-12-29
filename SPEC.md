@@ -35,9 +35,20 @@ How it was measured: latency, CPU and strengths with `--simulate 10 30`, which s
 
 Julian found the clicks thin and the timing loose. A first attempt added modeled case resonances; he heard a drum, and so did two listening models. It was removed the same day. What is there now:
 
-- **Damping** (`src/voicing.rs`): an equalizer behind the mixer moves each recording towards the average spectrum of a well-liked damped board (energy mostly 1 to 2 kHz, little below 250 Hz, almost nothing above 5 kHz). The slider sets how much; far right is the default. Topre, MX Black and MX Brown have fitted curves, Walnut is left alone, all other packs only lose their edge. The target was measured from a YouTube typing video (1PMEzjJeJkk); none of its audio is in the app.
+- **Damping** (`src/voicing.rs`): an equalizer behind the mixer moves each recording towards the average spectrum of a well-liked damped board (energy mostly 1 to 2 kHz, little below 250 Hz, almost nothing above 5 kHz). The slider sets how much; far right is the default. Topre and its blends have a fitted curve, everything else only loses its edge. The target was measured from a YouTube typing video (1PMEzjJeJkk); none of its audio is in the app.
+- **Only good packs ship.** Julian approved Topre and MX Blue and asked for no bad ones. Most switches alone sound thin, bubbly and pitched, so the others are now two recordings layered (`BLENDS` in the lab). Rule: a pack ships if its blind score is not below that of the lower approved pack in the same run. Scores are the mean of realism and satisfaction from GPT-6.3 Astra and Gemini 4 Hydrogen, five shuffled rounds, on the app's own output:
+
+| Pack | Score | Approved packs in the same run |
+|---|---|---|
+| MX Black + Topre | 6.8 | MX Blue 6.2, Topre 5.8 |
+| MX Red + Topre | 6.2 | same |
+| Crystal Purple + Topre | 6.0 | same |
+| Topre + MX Blue | 5.8 | same |
+| MX Brown + MX Blue | 7.0 | MX Blue 7.3, Topre 5.0 |
+
+  Single scores vary by several points between rounds, so small differences mean nothing. Dropped: MX Black, Red, Brown and Crystal Purple alone, Oreo, and the synthesized Walnut and Porcelain (1 to 2). Added room sound did not save the weak ones.
 - **Key-ups** play 4 dB louder, and the highs vary by up to 2 dB from hit to hit. More pitch variation than 1.2 % sounded like bubble wrap.
-- **Topre is the default pack.** Blind, among real and processed clips, GPT-6.3 Astra and Gemini 4 Hydrogen gave the app's own output 9 and 7 for realism and 9 and 8 for how satisfying it is. The drum version got 1 to 2 from Gemini. MX Red scored low with a curve that has since been removed and was not judged again; Crystal Purple scored low with Astra.
+- **Topre is the default pack.**
 - **No waiting.** `PATIENCE` is 0 and the strength is corrected while the sound plays. Loudness is off by 1.9 dB on average on Topre and 2.5 on MX Black (0.9 and 1.1 with 8 ms), but every key is equally prompt.
 - **64-frame buffer** instead of 128, and sound output rests after 60 s instead of 10.
 - `--simulate 10 18`: key to device median 3.2, p99 3.8 ms (before 6.4 to 7.4 and 14); callback p99 7.7 us; app CPU 1.2 % of a core.
@@ -73,7 +84,7 @@ So when a key arrives, the newest sample is 1 to 11 ms old. The app does this:
 2. If the prediction is usually within 2.5 dB, play at once. Otherwise wait for the next batch, but only if it is due within 8 ms of the key event.
 3. Correct the volume and brightness of the sound that is already playing as later batches arrive, up to the sample taken 12 ms after the key event.
 
-What waiting buys, from synthetic strikes sent through the real strike meter, mixer and packs (`cargo test --release what_waiting_buys -- --ignored --nocapture`):
+What waiting buys (measured with the first set of packs), from synthetic strikes sent through the real strike meter, mixer and packs (`cargo test --release what_waiting_buys -- --ignored --nocapture`):
 
 | Longest wait after the key event | Average wait | MX Black, loudness off by, mean and p90 | Walnut |
 |---|---|---|---|
@@ -95,8 +106,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 ### Sound
 
 - Raw Core Audio callback, 64 frames (1.33 ms), 24 voices, a lock-free queue, no allocation and no waiting in the callback. 128 frames would add 2 ms and save coreaudiod about 2 % of a core.
-- MX Black, Blue, Brown, Red, Topre and Crystal Purple are recordings. Each key was recorded once, so soft and hard are made with level and treble.
-- Walnut and Porcelain are synthesized in three strengths and crossfaded.
+- Every pack is made of recordings, one or two per key. Each key was recorded once, so soft and hard are made with level and treble.
 - While the output device is muted nothing runs, and the menu says so.
 - Mechvibes packs can be imported from a folder, both format versions. The result is stored in `~/Library/Application Support/Key Thock/Packs`.
 

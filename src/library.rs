@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn the_packs_that_ship_all_load() {
         let l = list_folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packs"), false);
-        assert_eq!(l.len(), 8);
+        assert_eq!(l.len(), 7);
         for e in l {
             let p = Pack::open(&e.path).unwrap();
             assert_eq!(p.name, e.name);

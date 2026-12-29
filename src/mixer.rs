@@ -562,7 +562,7 @@ mod tests {
     #[test]
     #[ignore]
     fn render_cost() {
-        for name in ["mx-black", "topre"] {
+        for name in ["mx-blue", "topre"] {
             let pack = Pack::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("packs/{name}.ktpack"))).unwrap();
             let (mut tx, rx) = channel();
             let mut m = Mixer::new(rx, 44_100.0);

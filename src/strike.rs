@@ -517,7 +517,7 @@ mod tests {
                 let mut desk = Desk::new();
                 desk.varied = true;
                 let mut m = StrikeMeter::new(803.0);
-                let packs = [load("mx-black.ktpack"), load("topre.ktpack"), load("walnut.ktpack")];
+                let packs = [load("mx-blue.ktpack"), load("topre.ktpack"), load("mx-black-topre.ktpack")];
                 let (mut wrong, mut waits) = (packs.each_ref().map(|_| vec![]), vec![]);
                 for i in 0..900u32 {
                     let g = 0.015 * (0.25f32 / 0.015).powf((i * 7919 % 601) as f32 / 601.0);
@@ -568,7 +568,7 @@ mod tests {
                 let (wait, wait90) = stat(&mut waits);
                 let e: Vec<String> = wrong.iter_mut().map(stat).map(|(a, b)| format!("{a:.1} / {b:.1}")).collect();
                 println!(
-                    "{mode:<13} patience {patience:>2} ms: waits {wait:.1} / {wait90:.1} ms; loudness off by (mean / p90 dB) MX Black {}, Topre {}, Walnut {}",
+                    "{mode:<13} patience {patience:>2} ms: waits {wait:.1} / {wait90:.1} ms; loudness off by (mean / p90 dB) MX Blue {}, Topre {}, MX Black + Topre {}",
                     e[0], e[1], e[2]
                 );
             }

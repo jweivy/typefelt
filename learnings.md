@@ -42,3 +42,4 @@ Facts found on Julian's MacBook Pro (Mac18,1, M6, macOS 27.3.1), 28 December 202
 - Adding synthetic resonances to a recording sounds like a drum, whatever the spectrum plot says. Reshaping the real recording sounds real.
 - Levels and spectra cannot tell good from bad. Listen blind: put a real board among the candidates and ask both models to rank them. `gpt-6.3-astra` in Codex hears files through its `audio()` tool (say so in the prompt; `-i` did not work for audio). Gemini in `agy` hears only the sound track of a local video, not a WAV and not a YouTube link.
 - A boost of 7 dB around 500 Hz made MX Red "plonk".
+- Layering a thin switch recording with a full one (Topre or MX Blue) makes it sound real; equalizing or adding room to it alone does not. Both listening models vary by several points between runs: use five shuffled rounds with approved packs mixed in.
