@@ -145,6 +145,12 @@ define_class!(
             defaults().setFloat_forKey(sender.floatValue(), &key("volume"));
         }
 
+        #[unsafe(method(body:))]
+        fn body(&self, sender: &NSSlider) {
+            self.shared().body.store(sender.floatValue().to_bits(), Relaxed);
+            defaults().setFloat_forKey(sender.floatValue(), &key("body"));
+        }
+
         #[unsafe(method(sensitivity:))]
         fn sensitivity(&self, sender: &NSSlider) {
             self.shared().sensitivity.store(sender.floatValue().to_bits(), Relaxed);
@@ -364,15 +370,16 @@ impl Delegate {
         let (mtm, v) = (self.mtm(), self.ivars());
         let d = defaults();
         // Values used until the user changes them.
-        let (yes, volume, sensitivity, pack) = (NSNumber::new_bool(true), NSNumber::new_f32(0.7), NSNumber::new_f32(0.5), key(FIRST_PACK));
-        let names = ["on", "keyUpSounds", "volume", "sensitivity", "pack"].map(key);
-        let values: [&AnyObject; 5] = [&yes, &yes, &volume, &sensitivity, &pack];
+        let (yes, volume, body, sensitivity, pack) = (NSNumber::new_bool(true), NSNumber::new_f32(0.7), NSNumber::new_f32(0.6), NSNumber::new_f32(0.5), key(FIRST_PACK));
+        let names = ["on", "keyUpSounds", "volume", "body", "sensitivity", "pack"].map(key);
+        let values: [&AnyObject; 6] = [&yes, &yes, &volume, &body, &sensitivity, &pack];
         // SAFETY: plain property list values.
         unsafe { d.registerDefaults(&NSDictionary::from_slices(&names.each_ref().map(|k| &**k), &values)) };
         let shared = self.shared();
         let (volume, sensitivity) = (d.floatForKey(&key("volume")), d.floatForKey(&key("sensitivity")));
         let silent = v.options.simulate.is_some();
         shared.volume.store(if silent { 0.0 } else { volume }.to_bits(), Relaxed);
+        shared.body.store(d.floatForKey(&key("body")).to_bits(), Relaxed);
         shared.sensitivity.store(sensitivity.to_bits(), Relaxed);
         shared.key_up_sounds.store(d.boolForKey(&key("keyUpSounds")), Relaxed);
 
@@ -458,6 +465,7 @@ impl Delegate {
             &parts.key_ups,
             &NSMenuItem::separatorItem(mtm),
             &self.slider("Volume", "How loud the keys are", volume, sel!(volume:)),
+            &self.slider("Body", "Far left: the switch alone. Far right: a heavy keycap on a deep case.", f32::from_bits(shared.body.load(Relaxed)), sel!(body:)),
             &self.slider(
                 "Sensitivity",
                 "Far left: every key sounds the same. Far right: small differences in force sound large.",

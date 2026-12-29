@@ -5,7 +5,7 @@ mod synth;
 
 use key_thock::mixer::{self, Hit, Mixer};
 use key_thock::pack::{Pack, Span};
-use key_thock::{decode, keys, mechvibes, slicer};
+use key_thock::{body, decode, keys, mechvibes, slicer};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,11 +15,11 @@ fn main() {
     let path = |i: usize| Path::new(arg(i).unwrap_or_default());
     let done = match arg(0) {
         Some("packs") => packs(path(1), path(2)),
-        Some("render") => render(path(1), path(2)),
+        Some("render") => render(path(1), path(2), arg(3).and_then(|v| v.parse().ok()).unwrap_or(0.6)),
         Some("inspect") => args[1..].iter().try_for_each(|p| inspect(Path::new(p))),
         Some("keys") => dump(path(1), path(2)),
         _ => Err("usage: lab packs <Mechvibes soundpacks/keyboard folder> <output folder>
-       lab render <folder of .ktpack files> <output folder>
+       lab render <folder of .ktpack files> <output folder> [body, 0 to 1]
        lab inspect <pack folder or .ktpack>...
        lab keys <pack folder or .ktpack> <out.wav>"
             .into()),
@@ -151,7 +151,7 @@ fn packs(from: &Path, to: &Path) -> Result<(), String> {
 const PHRASE: &[u8] = &[17, 4, 14, 49, 12, 32, 34, 8, 40, 49, 11, 15, 31, 13, 45, 49, 3, 31, 7, 49, 38, 32, 46, 35, 1, 51, 51, 35, 1, 36];
 
 /// Types a phrase from the softest to the hardest strike and writes what the speakers would get.
-fn render(packs: &Path, out: &Path) -> Result<(), String> {
+fn render(packs: &Path, out: &Path, weight: f32) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let mut files: Vec<_> =
         std::fs::read_dir(packs).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ktpack")).collect();
@@ -162,6 +162,7 @@ fn render(packs: &Path, out: &Path) -> Result<(), String> {
         let play = |hits: &[(usize, Hit)], frames: usize| {
             let (mut tx, rx) = mixer::channel();
             let mut m = Mixer::new(rx, 48_000.0);
+            m.body = weight;
             m.set_pack(Some(pack.clone()));
             let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
             let mut next = 0;
@@ -178,6 +179,7 @@ fn render(packs: &Path, out: &Path) -> Result<(), String> {
             id: i as u32,
             sound: pack.sound_for(code).unwrap_or(0),
             release,
+            size: body::size(keys::key(code).group),
             strength,
             pan: keys::key(code).x * 2.0 - 1.0,
             pitch: 1.0,

@@ -1,0 +1,3 @@
+[build]
+# Documents is in iCloud Drive, which skips names that end in .nosync.
+target-dir = "target.nosync"

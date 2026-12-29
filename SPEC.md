@@ -4,11 +4,11 @@ A menu bar app for Julian's MacBook that plays mechanical keyboard sounds as he 
 
 ## What done looks like
 
-1. A menu bar item turns the sounds on and off and sets the sound pack, volume and sensitivity. No Dock icon, no window at launch.
+1. A menu bar item turns the sounds on and off and sets the sound pack, volume, body and sensitivity. No Dock icon, no window at launch.
 2. Every key press and release makes a sound, in any app. Held keys do not repeat. Space, Return, Delete, Tab, Shift and the other modifiers sound different from letters. Each hit varies slightly and sits left or right according to where the key is.
 3. A light tap sounds quiet and dull, a hard strike loud and bright, measured by the motion sensor. If the sensor is missing, the menu says so and every key plays at the same strength.
 4. Nothing about which keys were pressed is logged, stored or sent. There is no network code.
-5. When he stops typing for 10 seconds, or while the Mac is muted, the sensor and the sound output are off and the process uses no CPU.
+5. When he stops typing for 60 seconds, or while the Mac is muted, the sensor and the sound output are off and the process uses no CPU.
 6. It asks for one permission, Input Monitoring, and only after he clicks the button for it.
 
 ## Targets, set before measuring
@@ -27,9 +27,20 @@ Measured on 28 December 2026 on a MacBook Pro (Mac18,1, macOS 27.3.1) with the s
 | Render callback, 24 voices, 128 frames | p99 under 5 % of the 2.67 ms period | 0.8 % (22 us) |
 | Output level, ten overlapping hardest strikes at full volume | peak below -0.5 dBFS, no hard clipping | -0.9 dBFS, no clipped samples |
 
-"Output device" means the time Core Audio gives for the buffer. The built-in speakers add another 15.6 ms of their own (reported by the device), which no app can change. macOS's own audio process, coreaudiod, uses 3 to 4 % of a core more while sound output runs, which is why output stops 10 s after the last key.
+"Output device" means the time Core Audio gives for the buffer. The built-in speakers add another 15.6 ms of their own (reported by the device), which no app can change. macOS's own audio process, coreaudiod, uses 3 to 4 % of a core more while sound output runs, which is why output stops some time after the last key.
 
 How it was measured: latency, CPU and strengths with `--simulate 10 30`, which sends made-up key events through the shipping app, real sensor and real audio device included, at zero volume. CPU was checked from outside with `ps` and `top`, memory with `footprint`. The part before that, from the physical key through macOS to the app, is not included because measuring it needs a person typing.
+
+## Change of 29 December 2026: weight and timing
+
+Julian found the clicks thin and the timing loose. The table above is from before; what changed:
+
+- **Body.** `src/body.rs` models the keycap landing and a damped case answering, in three key sizes, and the mixer adds it to every pack. A Body slider sets how much (0.6 at first). On MX Brown the share of energy from 120 Hz to 1.2 kHz rose from 4 to 76 %.
+- **No waiting.** `PATIENCE` is 0. The body rings long enough to be corrected, so loudness is off by 0.7 dB on average on MX Black, less than the 1.2 dB that waiting 8 ms gave without it.
+- **64-frame buffer** instead of 128, and sound output rests after 60 s instead of 10.
+- Measured with `--simulate 10 25`: key to device median 3.2, p99 3.8 ms (before 6.4 to 7.4 and 14); callback p99 3.4 us; coreaudiod 5.4 % of a core while sounding; 24 MB with the menu opened once. App CPU 2 %, with the menu open for part of the run.
+
+Not checked by ear by an agent: only levels and spectra.
 
 ## Base: written from scratch
 
@@ -71,9 +82,9 @@ What waiting buys, from synthetic strikes sent through the real strike meter, mi
 | **8 ms** | 2.1 ms | 1.2 and 3.0 dB | 0.6 and 1.4 dB |
 | 12 ms | 5.5 ms | 0.4 and 1.5 dB | 0.2 and 0.6 dB |
 
-8 ms was chosen because two extra milliseconds on average are hard to notice and a hard strike that starts 6 dB too quiet is not. To change it, edit `PATIENCE` in `src/engine.rs`; 0 always plays at once.
+8 ms was chosen at first. Since the body was added it is 0, see the change of 29 December. To change it, edit `PATIENCE` in `src/engine.rs`.
 
-The first key after 10 s without typing plays at medium strength, because the sensor was off when it was struck.
+The first key after 60 s without typing plays at medium strength, because the sensor was off when it was struck.
 
 ### Strength
 
@@ -83,7 +94,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 
 ### Sound
 
-- Raw Core Audio callback, 128 frames (2.67 ms), 24 voices, a lock-free queue, no allocation and no waiting in the callback. 64 frames would save 2 ms and cost coreaudiod about 2 % of a core more.
+- Raw Core Audio callback, 64 frames (1.33 ms), 24 voices, a lock-free queue, no allocation and no waiting in the callback. 128 frames would add 2 ms and save coreaudiod about 2 % of a core.
 - MX Black, Blue, Brown, Red, Topre and Crystal Purple are recordings. Each key was recorded once, so soft and hard are made with level and treble.
 - Walnut and Porcelain are synthesized in three strengths and crossfaded.
 - While the output device is muted nothing runs, and the menu says so.
@@ -99,7 +110,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 ## Acceptance test
 
 1. `cargo test` passes: strike detection on synthetic accelerometer traces, mapping, mixer, pack loader, Mechvibes import, key event parsing. `cargo test --release real_sensor -- --ignored` passes on a MacBook.
-2. `./build.sh` produces a signed `target/Key Thock.app`, and `codesign --verify --strict` passes.
+2. `./build.sh` produces a signed `target.nosync/app.noindex/Key Thock.app`, and `codesign --verify --strict` passes.
 3. `cargo run --release --bin lab -- render packs <folder>` writes WAV files whose levels, spectra and soft-to-hard differences are checked.
 4. `--simulate` runs the shipping app on made-up key events and prints latency and strengths. CPU and memory are read from outside with `ps` and `footprint`.
 5. By hand, after Julian allows Input Monitoring: type in any app, tap softly, hit hard, hold a key, type in a password field (silent), change the output device, leave it for 20 seconds and check that Activity Monitor shows 0 % CPU.

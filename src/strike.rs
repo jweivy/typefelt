@@ -490,15 +490,18 @@ mod tests {
     fn what_waiting_buys() {
         use crate::mixer::{Hit, Mixer, channel};
         use std::sync::Arc;
+        // The Body slider as it comes.
+        const BODY: f32 = 0.6;
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
         let load = |n: &str| Arc::new(crate::pack::Pack::open(&folder.join(n)).unwrap());
         // Energy of a sound whose strength is set at the given times (ns after the first).
         let energy = |pack: &Arc<crate::pack::Pack>, code: u8, steps: &[(u64, f32)]| -> f32 {
             let (mut tx, rx) = channel();
             let mut m = Mixer::new(rx, 48_000.0);
+            m.body = BODY;
             m.set_pack(Some(pack.clone()));
             let sound = pack.sound_for(code).unwrap();
-            tx.send(Hit::Start { id: 1, sound, release: false, strength: steps[0].1, pan: 0.0, pitch: 1.0, level: 1.0, at: 0 });
+            tx.send(Hit::Start { id: 1, sound, release: false, size: 0, strength: steps[0].1, pan: 0.0, pitch: 1.0, level: 1.0, at: 0 });
             let (mut next, mut e) = (1, 0.0);
             for block in 0..60u64 {
                 while next < steps.len() && steps[next].0 <= block * 2_666_667 {

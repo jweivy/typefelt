@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds and signs "target/Key Thock.app". Installs nothing.
+# Builds and signs "target.nosync/app.noindex/Key Thock.app", a place that neither iCloud nor Spotlight
+# looks at. `./build.sh install` puts it into /Applications instead, as the only copy, and opens it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -7,12 +8,13 @@ CARGO=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
 export MACOSX_DEPLOYMENT_TARGET=14.0
 "$CARGO" build --release --bin key-thock
 
-# In target/, because iCloud syncs ~/Documents and puts attributes on apps there, which can make signing
-# fail. It leaves cargo's target folder alone, but no other folder that was tried.
-APP="target/Key Thock.app"
-rm -rf "$APP"
+# Put together and signed elsewhere: iCloud puts attributes on apps in ~/Documents, which can make signing fail.
+OUT="target.nosync/app.noindex/Key Thock.app"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+APP="$WORK/Key Thock.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/key-thock "$APP/Contents/MacOS/key-thock"
+cp target.nosync/release/key-thock "$APP/Contents/MacOS/key-thock"
 cp -R packs "$APP/Contents/Resources/Packs"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp THIRD-PARTY.md "$APP/Contents/Resources/THIRD-PARTY.md"
@@ -42,4 +44,19 @@ PLIST
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 codesign --force --options runtime --sign "${IDENTITY:--}" "$APP"
 codesign --verify --strict "$APP"
-echo "Built $APP ($(du -sh "$APP" | cut -f1 | tr -d ' '))"
+rm -rf "$OUT"
+mkdir -p "$(dirname "$OUT")"
+ditto "$APP" "$OUT"
+echo "Built $OUT ($(du -sh "$APP" | cut -f1 | tr -d ' '))"
+
+if [ "${1:-}" = "install" ]; then
+    # One copy only: replace the installed app and remove the built one.
+    osascript -e 'tell application id "com.julianwei.keythock" to quit' >/dev/null 2>&1 || true
+    sleep 2
+    rm -rf "/Applications/Key Thock.app"
+    ditto --noextattr --norsrc "$OUT" "/Applications/Key Thock.app"
+    codesign --verify --strict "/Applications/Key Thock.app"
+    rm -rf "$OUT"
+    open "/Applications/Key Thock.app"
+    echo "Installed /Applications/Key Thock.app"
+fi

@@ -7,6 +7,7 @@
 //! Two run loop modes decide what may wake it. NORMAL: keys and orders from the menu. SETTLING: those
 //! and the sensor, for the few hundredths of a second in which a strike is still being measured.
 
+use crate::body;
 use crate::keys;
 use crate::mixer::{self, Hit, Sender};
 use crate::output::{Output, Timings};
@@ -22,10 +23,11 @@ use std::sync::{Arc, Mutex};
 
 /// Sensor and sound output run until this long after the last key. Running sound costs macOS 3 to 4 % of
 /// a core; starting it again delays the next key by some 30 ms. So stop, but not at every pause.
-const IDLE_AFTER: u64 = 10_000 * MS;
+const IDLE_AFTER: u64 = 60_000 * MS;
 /// A sound may wait for the sensor until this long after the key event, if the strike cannot be judged
-/// yet and the next readings are due by then. See "Timing" in SPEC.md.
-const PATIENCE: u64 = 8 * MS;
+/// yet and the next readings are due by then. Zero: play at once and correct while it rings, because the
+/// keycap and case ring long enough for that. See "Timing" in SPEC.md.
+const PATIENCE: u64 = 0;
 /// Keyboards that repeat keys by themselves do so at least this often.
 const LONGEST_REPEAT: u64 = 1_200 * MS;
 /// How often to empty the sensor's queue while nobody is typing. It overflows after 420 ms.
@@ -52,6 +54,7 @@ pub enum Order {
 #[derive(Default)]
 pub struct Shared {
     pub volume: Arc<AtomicU32>,
+    pub body: Arc<AtomicU32>,
     pub sensitivity: AtomicU32,
     pub key_up_sounds: AtomicBool,
     /// Strength of the latest strike, and how many there have been, for the menu's meter.
@@ -238,7 +241,7 @@ impl Engine {
         // SAFETY: a constant string from CoreFoundation.
         let normal = unsafe { kCFRunLoopDefaultMode };
         let e = Engine {
-            output: Output::new(rx, shared.volume.clone(), device_changed, (&raw const *bell).cast_mut().cast()),
+            output: Output::new(rx, shared.volume.clone(), shared.body.clone(), device_changed, (&raw const *bell).cast_mut().cast()),
             shared,
             bell,
             clock,
@@ -413,7 +416,7 @@ impl Engine {
 
     fn strike(&mut self, waiting: usize) {
         let u = self.undecided.remove(waiting);
-        self.play(u.id, u.sound, false, u.strength, keys::key(u.code).x, u.t);
+        self.play(u.id, u.sound, false, u.strength, keys::key(u.code), u.t);
     }
 
     fn release(&mut self, code: u8, t: u64) {
@@ -428,11 +431,11 @@ impl Engine {
         }
         if let Some(sound) = self.pack.as_ref().and_then(|p| p.sound_for(code)) {
             // The spring sends the key back up, so releases vary less than presses.
-            self.play(self.next_id, sound, true, 0.35 + 0.3 * held.strength, keys::key(code).x, t);
+            self.play(self.next_id, sound, true, 0.35 + 0.3 * held.strength, keys::key(code), t);
         }
     }
 
-    fn play(&mut self, id: u32, sound: u8, release: bool, strength: f32, x: f32, at: u64) {
+    fn play(&mut self, id: u32, sound: u8, release: bool, strength: f32, key: keys::Key, at: u64) {
         if !self.output.is_running() && self.clock.now() < self.retry_sound {
             return;
         }
@@ -441,7 +444,7 @@ impl Engine {
         // The queue holds clock ticks because that is what the audio thread compares with. Releases never
         // wait, so counting them would flatter the result.
         let at = if self.measuring && !release { self.ticks_of(at) } else { 0 };
-        self.hits.send(Hit::Start { id, sound, release, strength, pan: x * 2.0 - 1.0, pitch, level, at });
+        self.hits.send(Hit::Start { id, sound, release, size: body::size(key.group), strength, pan: key.x * 2.0 - 1.0, pitch, level, at });
         if !self.output.is_running() {
             let r = self.output.start();
             self.report_sound(r);
@@ -608,13 +611,13 @@ impl Engine {
         let Some(p) = self.pack.clone().filter(|_| !self.unheard()) else { return };
         for (code, strength) in [(38, 0.2), (3, 0.5), (49, 0.85)] {
             let Some(sound) = p.sound_for(code) else { continue };
-            let x = keys::key(code).x;
+            let key = keys::key(code);
             self.last_key = self.clock.now();
             self.next_id = self.next_id.wrapping_add(1);
-            self.play(self.next_id, sound, false, strength, x, self.last_key);
+            self.play(self.next_id, sound, false, strength, key, self.last_key);
             std::thread::sleep(std::time::Duration::from_millis(85));
             if self.shared.key_up_sounds.load(Relaxed) {
-                self.play(self.next_id, sound, true, 0.35 + 0.3 * strength, x, self.last_key);
+                self.play(self.next_id, sound, true, 0.35 + 0.3 * strength, key, self.last_key);
             }
             std::thread::sleep(std::time::Duration::from_millis(75));
         }
