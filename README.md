@@ -6,6 +6,10 @@ A Mac menu bar app that makes your MacBook sound like a mechanical keyboard. Hit
 
 MacBook keys only report up or down, not pressure. Typefelt estimates force from the accelerometer in the laptop's base, which picks up the small shake of each keystroke.
 
+<a href="assets/reel.mp4"><img src="assets/reel.jpg" width="270" alt="Poster for the Typefelt reel"></a>
+
+[Watch the 22-second reel](assets/reel.mp4) with the sound on.
+
 ## Install
 
 There is no download yet, so you build it yourself. You need a MacBook, macOS 14 or later, Apple's command line tools (`xcode-select --install`) and [Rust](https://rustup.rs).
