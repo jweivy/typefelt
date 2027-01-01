@@ -159,7 +159,20 @@ pub struct Mixer {
 
 impl Mixer {
     pub fn new(hits: Receiver, rate: f32) -> Self {
-        let mut m = Self { hits, pack: None, voices: [Voice::default(); VOICES], rate, volume: 0.0, split: 0.0, damping: 0.0, voicing: Voicing::default(), shaper: Shaper::default(), ringing: 0, started: [0; 8], started_count: 0 };
+        let mut m = Self {
+            hits,
+            pack: None,
+            voices: [Voice::default(); VOICES],
+            rate,
+            volume: 0.0,
+            split: 0.0,
+            damping: 0.0,
+            voicing: Voicing::default(),
+            shaper: Shaper::default(),
+            ringing: 0,
+            started: [0; 8],
+            started_count: 0,
+        };
         m.set_rate(rate);
         m
     }

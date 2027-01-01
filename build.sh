@@ -1,20 +1,20 @@
 #!/bin/zsh
-# Builds and signs "target.nosync/app.noindex/Soft Keys.app", a place that neither iCloud nor Spotlight
+# Builds and signs "target.nosync/app.noindex/Typefelt.app", a place that neither iCloud nor Spotlight
 # looks at. `./build.sh install` puts it into /Applications instead, as the only copy, and opens it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 CARGO=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
 export MACOSX_DEPLOYMENT_TARGET=14.0
-"$CARGO" build --release --bin key-thock
+"$CARGO" build --release --bin typefelt
 
 # Put together and signed elsewhere: iCloud puts attributes on apps in ~/Documents, which can make signing fail.
-OUT="target.nosync/app.noindex/Soft Keys.app"
+OUT="target.nosync/app.noindex/Typefelt.app"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-APP="$WORK/Soft Keys.app"
+APP="$WORK/Typefelt.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target.nosync/release/key-thock "$APP/Contents/MacOS/key-thock"
+cp target.nosync/release/typefelt "$APP/Contents/MacOS/typefelt"
 cp -R packs "$APP/Contents/Resources/Packs"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp THIRD-PARTY.md "$APP/Contents/Resources/THIRD-PARTY.md"
@@ -24,10 +24,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Soft Keys</string>
-    <key>CFBundleDisplayName</key><string>Soft Keys</string>
+    <key>CFBundleName</key><string>Typefelt</string>
+    <key>CFBundleDisplayName</key><string>Typefelt</string>
     <key>CFBundleIdentifier</key><string>com.julianwei.keythock</string>
-    <key>CFBundleExecutable</key><string>key-thock</string>
+    <key>CFBundleExecutable</key><string>typefelt</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -53,12 +53,12 @@ if [ "${1:-}" = "install" ]; then
     # One copy only: replace the installed app and remove the built one.
     osascript -e 'tell application id "com.julianwei.keythock" to quit' >/dev/null 2>&1 || true
     sleep 2
-    rm -rf "/Applications/Soft Keys.app"
-    # Its name until 29 December 2026.
-    rm -rf "/Applications/Key Thock.app"
-    ditto --noextattr --norsrc "$OUT" "/Applications/Soft Keys.app"
-    codesign --verify --strict "/Applications/Soft Keys.app"
+    rm -rf "/Applications/Typefelt.app"
+    # Its names before 1 January 2027.
+    rm -rf "/Applications/Soft Keys.app" "/Applications/Key Thock.app"
+    ditto --noextattr --norsrc "$OUT" "/Applications/Typefelt.app"
+    codesign --verify --strict "/Applications/Typefelt.app"
     rm -rf "$OUT"
-    open "/Applications/Soft Keys.app"
-    echo "Installed /Applications/Soft Keys.app"
+    open "/Applications/Typefelt.app"
+    echo "Installed /Applications/Typefelt.app"
 fi

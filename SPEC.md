@@ -1,6 +1,6 @@
-# Soft Keys: spec
+# Typefelt: spec
 
-A menu bar app for Julian's MacBook that plays mechanical keyboard sounds as he types and uses the built-in accelerometer to match each sound to how hard the key was struck. Personal use, not for release.
+A menu bar app for Julian's MacBook that plays mechanical keyboard sounds as he types and uses the built-in accelerometer to match each sound to how hard the key was struck. Built for personal use, published as open source.
 
 ## What done looks like
 
@@ -108,7 +108,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 - Raw Core Audio callback, 64 frames (1.33 ms), 24 voices, a lock-free queue, no allocation and no waiting in the callback. 128 frames would add 2 ms and save coreaudiod about 2 % of a core.
 - Every pack is made of recordings, one or two per key. Each key was recorded once, so soft and hard are made with level and treble.
 - While the output device is muted nothing runs, and the menu says so.
-- Mechvibes packs can be imported from a folder, both format versions. The result is stored in `~/Library/Application Support/Soft Keys/Packs`.
+- Mechvibes packs can be imported from a folder, both format versions. The result is stored in `~/Library/Application Support/Typefelt/Packs`.
 
 ### Privacy
 
@@ -120,7 +120,7 @@ A keyboard the sensor cannot feel (an external one) is noticed after about a doz
 ## Acceptance test
 
 1. `cargo test` passes: strike detection on synthetic accelerometer traces, mapping, mixer, pack loader, Mechvibes import, key event parsing. `cargo test --release real_sensor -- --ignored` passes on a MacBook.
-2. `./build.sh` produces a signed `target.nosync/app.noindex/Soft Keys.app`, and `codesign --verify --strict` passes.
+2. `./build.sh` produces a signed `target.nosync/app.noindex/Typefelt.app`, and `codesign --verify --strict` passes.
 3. `cargo run --release --bin lab -- render packs <folder>` writes WAV files whose levels, spectra and soft-to-hard differences are checked.
 4. `--simulate` runs the shipping app on made-up key events and prints latency and strengths. CPU and memory are read from outside with `ps` and `footprint`.
 5. By hand, after Julian allows Input Monitoring: type in any app, tap softly, hit hard, hold a key, type in a password field (silent), change the output device, leave it for 20 seconds and check that Activity Monitor shows 0 % CPU.

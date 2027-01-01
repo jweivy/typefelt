@@ -1,4 +1,4 @@
-# What Soft Keys contains from others
+# What Typefelt contains from others
 
 ## Sounds
 

@@ -21,7 +21,7 @@ fn built_in() -> PathBuf {
 }
 
 pub fn imported_folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Soft Keys/Packs")
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Typefelt/Packs")
 }
 
 fn list_folder(folder: &Path, imported: bool) -> Vec<Entry> {
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn saves_and_lists() {
-        let dir = std::env::temp_dir().join(format!("key-thock-library-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("typefelt-library-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let bytes = crate::pack::tests::sample(1);
         let id = save(mechvibes::Imported { name: "../Evil: Pack/Name".into(), bytes: bytes.clone() }, &dir).unwrap();

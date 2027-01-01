@@ -186,7 +186,7 @@ mod tests {
     #[test]
     #[ignore]
     fn real_sensor_streams_and_stops() {
-        let mode = cfstr(c"KeyThockTest");
+        let mode = cfstr(c"TypefeltTest");
         let mut s = Sensor::open(mode).unwrap();
         let count = |s: &mut Sensor, seconds: f64| {
             let (clock, mut n) = (Clock::new(), 0);

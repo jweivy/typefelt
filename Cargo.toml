@@ -1,16 +1,18 @@
 [package]
-name = "key-thock"
+name = "typefelt"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MIT"
+repository = "https://github.com/jweivy/typefelt"
 description = "Mechanical keyboard sounds for a MacBook, matched to how hard each key is struck."
 
 [lib]
-name = "key_thock"
+name = "typefelt"
 path = "src/lib.rs"
 
 [[bin]]
-name = "key-thock"
+name = "typefelt"
 path = "src/main.rs"
 
 # Developer tool: builds the sound packs and renders audio offline. Not part of the app.

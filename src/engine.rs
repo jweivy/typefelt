@@ -260,7 +260,7 @@ impl Engine {
             retry_sound: 0,
             random: ticks() as u32 | 1,
             normal,
-            settling: cfstr(c"KeyThockSettling"),
+            settling: cfstr(c"TypefeltSettling"),
             measuring: false,
             impacts: vec![],
             quit: false,

@@ -326,7 +326,7 @@ mod tests {
 
     impl Dir {
         fn new(tag: &str) -> Dir {
-            let d = std::env::temp_dir().join(format!("key-thock-{tag}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("typefelt-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             Dir(d)

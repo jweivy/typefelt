@@ -1,12 +1,12 @@
 //! Developer tool. Builds the sound packs, renders audio to WAV and prints measurements.
 //! Never listens to the keyboard and never plays sound.
 
-use key_thock::mixer::{self, Hit, Mixer};
-use key_thock::pack::{self, Pack, Sound, Span};
-use key_thock::voicing::{Shaper, Voicing};
-use key_thock::{decode, keys, mechvibes, slicer};
 use std::path::Path;
 use std::sync::Arc;
+use typefelt::mixer::{self, Hit, Mixer};
+use typefelt::pack::{self, Pack, Sound, Span};
+use typefelt::voicing::{Shaper, Voicing};
+use typefelt::{decode, keys, mechvibes, slicer};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -120,11 +120,41 @@ struct Blend {
 const TOPRE: &str = "topre-purple-hybrid-pbt";
 const FLAT: [f32; 8] = [0.0; 8];
 const BLENDS: [Blend; 5] = [
-    Blend { folders: ["cherrymx-black-abs", TOPRE], file: "mx-black-topre", name: "MX Black + Topre", bands: [[2.4, 3.0, 1.7, -3.2, -1.5, -8.0, -11.0, -13.0], FLAT], second: 0.518 },
-    Blend { folders: ["cherrymx-brown-pbt", "cherrymx-blue-pbt"], file: "mx-brown-mx-blue", name: "MX Brown + MX Blue", bands: [[1.0, -3.0, 0.0, 0.5, 2.2, -5.0, -8.0, -10.0], FLAT], second: 1.0 },
-    Blend { folders: ["cherrymx-red-abs", TOPRE], file: "mx-red-topre", name: "MX Red + Topre", bands: [[2.4, -0.8, 2.8, -1.6, 1.6, -7.4, -11.0, -12.8], FLAT], second: 0.981 },
-    Blend { folders: ["eg-crystal-purple", TOPRE], file: "crystal-purple-topre", name: "Crystal Purple + Topre", bands: [[2.2, -0.5, -2.0, -1.1, 3.2, -8.0, -11.0, -13.0], FLAT], second: 1.1 },
-    Blend { folders: [TOPRE, "cherrymx-blue-pbt"], file: "topre-mx-blue", name: "Topre + MX Blue", bands: [FLAT, [0.0, 0.0, 0.0, 0.0, 0.0, -6.0, -10.0, -12.0]], second: 1.284 },
+    Blend {
+        folders: ["cherrymx-black-abs", TOPRE],
+        file: "mx-black-topre",
+        name: "MX Black + Topre",
+        bands: [[2.4, 3.0, 1.7, -3.2, -1.5, -8.0, -11.0, -13.0], FLAT],
+        second: 0.518,
+    },
+    Blend {
+        folders: ["cherrymx-brown-pbt", "cherrymx-blue-pbt"],
+        file: "mx-brown-mx-blue",
+        name: "MX Brown + MX Blue",
+        bands: [[1.0, -3.0, 0.0, 0.5, 2.2, -5.0, -8.0, -10.0], FLAT],
+        second: 1.0,
+    },
+    Blend {
+        folders: ["cherrymx-red-abs", TOPRE],
+        file: "mx-red-topre",
+        name: "MX Red + Topre",
+        bands: [[2.4, -0.8, 2.8, -1.6, 1.6, -7.4, -11.0, -12.8], FLAT],
+        second: 0.981,
+    },
+    Blend {
+        folders: ["eg-crystal-purple", TOPRE],
+        file: "crystal-purple-topre",
+        name: "Crystal Purple + Topre",
+        bands: [[2.2, -0.5, -2.0, -1.1, 3.2, -8.0, -11.0, -13.0], FLAT],
+        second: 1.1,
+    },
+    Blend {
+        folders: [TOPRE, "cherrymx-blue-pbt"],
+        file: "topre-mx-blue",
+        name: "Topre + MX Blue",
+        bands: [FLAT, [0.0, 0.0, 0.0, 0.0, 0.0, -6.0, -10.0, -12.0]],
+        second: 1.284,
+    },
 ];
 
 const CREDIT: &str = "Keyboard sounds from Mechvibes (https://mechvibes.com), recorded by Hai Nguyen, CC BY 4.0. Trimmed, leveled, some layered.";

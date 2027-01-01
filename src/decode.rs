@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn reads_back_what_it_wrote() {
-        let path = std::env::temp_dir().join(format!("key-thock-decode-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("typefelt-decode-{}.wav", std::process::id()));
         let tone: Vec<f32> = (0..4410).map(|i| 0.5 * (i as f32 * 0.05).sin()).collect();
         let half: Vec<f32> = tone.iter().map(|v| v * 0.5).collect();
         write_wav(&path, &[&tone, &half], 48_000).unwrap();

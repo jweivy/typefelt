@@ -69,7 +69,7 @@ define_class!(
     // SAFETY: NSObject may be subclassed freely, and this type has no Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "KeyThockDelegate"]
+    #[name = "TypefeltDelegate"]
     #[ivars = Ivars]
     pub struct Delegate;
 
@@ -186,7 +186,7 @@ define_class!(
         #[unsafe(method(login:))]
         fn login(&self, _: &AnyObject) {
             if let Err(why) = set_opens_at_login(!opens_at_login()) {
-                self.complain("Soft Keys could not change its login setting", &why);
+                self.complain("Typefelt could not change its login setting", &why);
             }
         }
 
@@ -370,7 +370,8 @@ impl Delegate {
         let (mtm, v) = (self.mtm(), self.ivars());
         let d = defaults();
         // Values used until the user changes them.
-        let (yes, volume, damping, sensitivity, pack) = (NSNumber::new_bool(true), NSNumber::new_f32(0.7), NSNumber::new_f32(1.0), NSNumber::new_f32(0.5), key(FIRST_PACK));
+        let (yes, volume, damping, sensitivity, pack) =
+            (NSNumber::new_bool(true), NSNumber::new_f32(0.7), NSNumber::new_f32(1.0), NSNumber::new_f32(0.5), key(FIRST_PACK));
         let names = ["on", "keyUpSounds", "volume", "damping", "sensitivity", "pack"].map(key);
         let values: [&AnyObject; 6] = [&yes, &yes, &volume, &damping, &sensitivity, &pack];
         // SAFETY: plain property list values.
@@ -388,7 +389,7 @@ impl Delegate {
             icon.setTemplate(true);
             icon.setSize(NSSize::new(18.0, 18.0));
             b.setImage(Some(&icon));
-            describe(&b, "Soft Keys");
+            describe(&b, "Typefelt");
         }
         // Empty until it is opened for the first time: its sliders and labels would cost 3 MB.
         let menu = NSMenu::new(mtm);
@@ -420,7 +421,7 @@ impl Delegate {
         let sensitivity = f32::from_bits(shared.sensitivity.load(Relaxed));
 
         // Header: name and what is going on.
-        let name = label("Soft Keys", 13.0, &NSColor::labelColor(), mtm);
+        let name = label("Typefelt", 13.0, &NSColor::labelColor(), mtm);
         name.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
         name.setFrame(frame(LEFT - 2.0, 22.0, WIDTH - LEFT - RIGHT, 17.0));
         let status = label("", 11.0, &NSColor::secondaryLabelColor(), mtm);
@@ -454,7 +455,7 @@ impl Delegate {
         let show = self.command("Show Imported Packs in Finder", sel!(showImported:), "");
         show.setAlternate(true);
         show.setKeyEquivalentModifierMask(NSEventModifierFlags::Option);
-        let quit = self.command("Quit Soft Keys", sel!(terminate:), "q");
+        let quit = self.command("Quit Typefelt", sel!(terminate:), "q");
         // SAFETY: `terminate:` belongs to the application object.
         unsafe { quit.setTarget(Some(&NSApplication::sharedApplication(mtm))) };
 
@@ -465,7 +466,12 @@ impl Delegate {
             &parts.key_ups,
             &NSMenuItem::separatorItem(mtm),
             &self.slider("Volume", "How loud the keys are", volume, sel!(volume:)),
-            &self.slider("Damping", "Far left: the bare switch. Far right: soft and creamy, as on a foam-filled keyboard.", f32::from_bits(shared.damping.load(Relaxed)), sel!(damping:)),
+            &self.slider(
+                "Damping",
+                "Far left: the bare switch. Far right: soft and creamy, as on a foam-filled keyboard.",
+                f32::from_bits(shared.damping.load(Relaxed)),
+                sel!(damping:),
+            ),
             &self.slider(
                 "Sensitivity",
                 "Far left: every key sounds the same. Far right: small differences in force sound large.",
@@ -480,7 +486,7 @@ impl Delegate {
             &show,
             &parts.login,
             &NSMenuItem::separatorItem(mtm),
-            &self.command("About Soft Keys", sel!(about:), ""),
+            &self.command("About Typefelt", sel!(about:), ""),
             &quit,
         ] {
             menu.addItem(i);

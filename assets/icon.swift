@@ -4,7 +4,7 @@ import AppKit
 
 let args = CommandLine.arguments
 guard args.count == 3, let art = NSImage(contentsOfFile: args[1]) else { fatalError("usage: icon.swift in.svg out.icns") }
-let set = FileManager.default.temporaryDirectory.appendingPathComponent("KeyThock-\(getpid()).iconset")
+let set = FileManager.default.temporaryDirectory.appendingPathComponent("Typefelt-\(getpid()).iconset")
 try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
