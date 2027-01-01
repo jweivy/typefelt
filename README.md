@@ -6,9 +6,9 @@ A Mac menu bar app that makes your MacBook sound like a mechanical keyboard. Hit
 
 MacBook keys only report up or down, not pressure. Typefelt estimates force from the accelerometer in the laptop's base, which picks up the small shake of each keystroke.
 
-<a href="assets/reel.mp4"><img src="assets/reel.jpg" width="270" alt="Poster for the Typefelt reel"></a>
+<img src="assets/reel.gif" width="300" alt="Silent preview of the Typefelt reel: keys typed soft and hard, the sensor signal, and the sound menu">
 
-[Watch the 22-second reel](assets/reel.mp4) with the sound on.
+This preview is silent. [Download the reel with sound](https://github.com/jweivy/typefelt/raw/main/assets/reel.mp4) (22 seconds, 2.5 MB).
 
 ## Install
 
